@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='campus.css') }}">
 <script defer src="{{ url_for('static', filename='campus.js') }}"></script>
 </head>
-<body data-user="{{ user.name if user else '' }}">
+<body{% if not user %} class="signin-page"{% endif %} data-user="{{ user.name if user else '' }}">
 {% if user %}
 <div class="shell">
 <aside id="navigation">
@@ -23,9 +23,58 @@
 </div>
 </div>
 {% else %}
-<main class="login">
-<div class="login-art"><div class="brand"><span class="mark">C</span> Classroom</div><div><p class="kicker">University attendance</p><h1>Manage attendance<br>for every class.</h1><p>Organize rosters, review session records, and export attendance reports from one workspace.</p></div></div>
-<div class="login-panel"><form id="login"><h1>Sign in</h1><p>Use your university attendance account.</p><label>Email<input type="email" name="email" required autocomplete="username"></label><label>Password<input type="password" name="password" required autocomplete="current-password"></label><button class="primary">Sign in</button><p class="error" id="login-error" role="alert"></p></form></div>
+<header class="signin-header">
+  <div class="signin-header-inner">
+    <a class="signin-brand" href="{{ url_for('home') }}">
+      <span class="signin-mark" aria-hidden="true">✦</span><span>Classroom</span>
+    </a>
+    <a class="signin-nav-link" href="#login">Sign in <span aria-hidden="true">→</span></a>
+  </div>
+</header>
+<main class="signin-layout">
+  <section class="signin-form-panel" aria-labelledby="signin-heading">
+    <form id="login" class="signin-form">
+      <div class="signin-intro">
+        <span class="signin-mark signin-mark-large" aria-hidden="true">✦</span>
+        <h1 id="signin-heading">Sign in to Classroom</h1>
+        <p>Use your university attendance account.</p>
+      </div>
+      <div class="signin-field">
+        <label for="signin-email">Email address</label>
+        <div class="signin-input">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+          <input id="signin-email" type="email" name="email" required autocomplete="username" placeholder="you@university.edu">
+        </div>
+      </div>
+      <div class="signin-field">
+        <label for="signin-password">Password</label>
+        <div class="signin-input signin-password">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>
+          <input id="signin-password" type="password" name="password" required autocomplete="current-password" placeholder="Enter your password">
+          <button type="button" class="signin-eye" id="signin-eye" aria-label="Show password" aria-controls="signin-password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+          </button>
+        </div>
+      </div>
+      <p class="signin-error" id="login-error" role="alert"></p>
+      <button class="signin-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
+    </form>
+  </section>
+  <aside class="signin-mesh">
+    <div class="signin-panel-brand"><span class="signin-panel-icon" aria-hidden="true">✦</span> Classroom Attendance</div>
+    <div class="signin-preview">
+      <div class="signin-preview-header"><span>Attendance preview</span><span class="signin-preview-pill">Session active</span></div>
+      <div class="signin-preview-body">
+        <div class="signin-preview-student"><span class="signin-preview-check" aria-hidden="true">✓</span><div><strong>Camera check-in</strong><p>Attendance recorded</p></div></div>
+        <div class="signin-preview-status"><span>Roster review</span><span>Pending review</span></div>
+        <div class="signin-preview-status"><span>Attendance export</span><span>PDF · Excel · CSV</span></div>
+      </div>
+    </div>
+    <div class="signin-panel-copy">
+      <h2>Take attendance with less admin.</h2>
+      <p>Check students in, review your roster, and export attendance from one workspace.</p>
+    </div>
+  </aside>
 </main>
 {% endif %}
 <div class="toast" id="toast" role="status" hidden></div>

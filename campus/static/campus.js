@@ -921,7 +921,18 @@ $("#logout")?.addEventListener("click",async () => {
   try { await api("/logout","POST"); location.reload(); }
   catch (error) { toast(error.message); }
 });
-bindForm("#login",async form => { await api("/login","POST",data(form)); location.reload(); },
+$("#signin-eye")?.addEventListener("click", event => {
+  const control = event.currentTarget;
+  const password = $("#signin-password");
+  const visible = password.type === "password";
+  password.type = visible ? "text" : "password";
+  control.setAttribute("aria-pressed", String(visible));
+});
+bindForm("#login",async form => {
+  $("#login-error").textContent = "";
+  await api("/login","POST",data(form));
+  location.reload();
+},
   message => { $("#login-error").textContent = message; });
 window.addEventListener("pagehide", () => stopCamera());
 if (main) {

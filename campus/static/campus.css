@@ -345,3 +345,167 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .class-actions :is(button, .button) { padding: .39rem .65rem; font-size: .84rem; }
 .danger-text { color: var(--error); }
 .danger-text:hover { border-color: var(--error); }
+
+@font-face {
+  font-family: Inter;
+  src: url("fonts/inter-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+.signin-page {
+  color-scheme: light;
+  background: #fff;
+  color: #0f172a;
+  font-family: Inter, system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+.signin-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: rgb(255 255 255 / 85%);
+  border-bottom: 1px solid rgb(226 232 240 / 70%);
+  backdrop-filter: blur(20px);
+}
+.signin-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+  max-width: 1240px;
+  margin: auto;
+  padding: 0 clamp(1.25rem, 3vw, 2rem);
+}
+.signin-brand { display: flex; align-items: center; gap: .65rem; color: #0f172a; font-size: 17px; font-weight: 800; }
+.signin-brand:hover, .signin-nav-link:hover { text-decoration: none; }
+.signin-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #10b981, #047857);
+  box-shadow: 0 4px 14px rgb(4 120 87 / 26%);
+  color: #fff;
+  font-size: 21px;
+}
+.signin-mark-large { width: 48px; height: 48px; border-radius: 16px; font-size: 26px; margin-bottom: 1.65rem; }
+.signin-nav-link { display: inline-flex; gap: .5rem; padding: .53rem .9rem; border-radius: 10px; background: #0f172a; color: #fff; font-weight: 600; }
+.signin-layout { display: grid; grid-template-columns: 1fr 1.04fr; min-height: calc(100dvh - 65px); }
+.signin-form-panel { display: grid; place-items: center; padding: clamp(2.75rem, 6vw, 5rem) clamp(1.25rem, 4vw, 3rem); }
+.signin-form { display: grid; width: min(100%, 420px); gap: 1.15rem; }
+.signin-intro { margin-bottom: .35rem; }
+.signin-intro h1 { font-size: clamp(1.8rem, 4vw, 2.125rem); font-weight: 800; letter-spacing: -.05em; margin-bottom: .65rem; }
+.signin-intro p { color: #475569; }
+.signin-field { display: grid; gap: .4rem; }
+.signin-field label { color: #1e293b; font-size: 14px; font-weight: 600; }
+.signin-input { position: relative; }
+.signin-input svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.signin-input > svg { position: absolute; top: 50%; left: .9rem; transform: translateY(-50%); color: #64748b; pointer-events: none; }
+.signin-input input {
+  width: 100%;
+  min-height: 48px;
+  padding: .7rem .8rem .7rem 2.7rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: rgb(248 250 252 / 60%);
+  color: #0f172a;
+}
+.signin-input input::placeholder { color: #64748b; }
+.signin-input input:focus { border-color: #10b981; background: #fff; outline: none; box-shadow: 0 0 0 4px rgb(16 185 129 / 12%); }
+.signin-password input { padding-right: 3rem; }
+.signin-eye {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  top: 50%;
+  right: .5rem;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: #64748b;
+}
+.signin-eye:hover, .signin-eye[aria-pressed="true"] { color: #065f46; }
+.signin-page :is(a, button):focus-visible { outline: 2px solid #047857; outline-offset: 4px; }
+.signin-error { color: #a12f3e; font-size: 14px; }
+.signin-error:empty { display: none; }
+.signin-submit {
+  position: relative;
+  padding: .85rem 2.4rem;
+  border: 1px solid #047857;
+  border-radius: 12px;
+  background: #047857;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: 0 8px 18px rgb(4 120 87 / 30%);
+  transition: transform .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.signin-submit span { position: absolute; right: 1rem; }
+.signin-submit:hover:enabled { transform: translateY(-1px); background: #065f46; border-color: #065f46; box-shadow: 0 14px 30px rgb(4 120 87 / 30%); }
+.signin-mesh {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3rem;
+  min-height: 100%;
+  padding: clamp(2rem, 4.5vw, 4rem);
+  border: 0;
+  background: radial-gradient(ellipse at top left, rgb(16 185 129 / 30%), transparent 58%),
+    radial-gradient(ellipse at top right, rgb(52 211 153 / 18%), transparent 54%),
+    radial-gradient(ellipse at bottom right, rgb(5 150 105 / 30%), transparent 58%),
+    linear-gradient(160deg, #0f172a, #0b1424, #020617);
+  color: #f8fafc;
+}
+.signin-mesh::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  background-image: linear-gradient(rgb(148 163 184 / 6%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(148 163 184 / 6%) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse at center, #000 15%, transparent 77%);
+}
+.signin-panel-brand { display: flex; align-items: center; gap: .7rem; font-weight: 600; }
+.signin-panel-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: rgb(255 255 255 / 10%); color: #6ee7b7; }
+.signin-preview {
+  width: min(100%, 400px);
+  margin: 0 auto;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 16px;
+  background: rgb(15 23 42 / 78%);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 28px 60px rgb(2 6 23 / 65%), 0 0 44px rgb(16 185 129 / 13%);
+  animation: signin-float 7s ease-in-out infinite;
+}
+.signin-preview-header, .signin-preview-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem; }
+.signin-preview-header { padding: .85rem 1.1rem; border-bottom: 1px solid rgb(255 255 255 / 12%); font-weight: 600; }
+.signin-preview-pill { display: inline-flex; align-items: center; gap: .4rem; padding: .22rem .6rem; border-radius: 999px; background: rgb(16 185 129 / 15%); color: #a7f3d0; font-size: .72rem; }
+.signin-preview-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #34d399; animation: signin-pulse 2.2s ease-in-out infinite; }
+.signin-preview-body { display: grid; gap: .8rem; padding: 1.1rem; }
+.signin-preview-student { display: flex; align-items: center; gap: .7rem; padding: .75rem; border: 1px solid rgb(52 211 153 / 28%); border-radius: 12px; background: rgb(16 185 129 / 9%); }
+.signin-preview-student p { color: #a7f3d0; font-size: .8rem; }
+.signin-preview-check { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #065f46; color: #a7f3d0; }
+.signin-preview-status { padding: .6rem .7rem; border-radius: 9px; background: rgb(255 255 255 / 5%); color: #cbd5e1; font-size: .78rem; }
+.signin-panel-copy { max-width: 440px; }
+.signin-panel-copy h2 { margin-bottom: .55rem; color: #f8fafc; font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 700; }
+.signin-panel-copy p { color: #cbd5e1; }
+@keyframes signin-float { 0%, 100% { transform: translateY(-7px); } 50% { transform: translateY(7px); } }
+@keyframes signin-pulse { 50% { opacity: .45; } }
+@media (max-width: 1023px) {
+  .signin-layout { grid-template-columns: 1fr; }
+  .signin-mesh { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signin-preview, .signin-preview-pill::before { animation: none; }
+  .signin-submit:hover:enabled { transform: none; }
+}

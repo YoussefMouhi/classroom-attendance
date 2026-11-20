@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(process.env.ATTENDANCE_URL || "http://127.0.0.1:5071");
     await page.getByLabel("Email").fill("demo@example.test");
-    await page.getByLabel("Password").fill(process.env.ATTENDANCE_TEST_PASSWORD);
+    await page.getByLabel("Password", { exact: true }).fill(process.env.ATTENDANCE_TEST_PASSWORD);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByRole("heading", { name: "Dashboard" }).waitFor();
     await page.getByRole("link", { name: "Students", exact: true }).click();
