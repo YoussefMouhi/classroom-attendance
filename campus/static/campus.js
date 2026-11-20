@@ -75,6 +75,30 @@ function sessionTable(items) {
   ]));
 }
 
+function sessionBrowser(items) {
+  if (!items.length) return empty("No sessions yet.");
+  const classOptions = [...new Map(items.map(item => [item.class_id, item.class_name]))];
+  return `<div class="actions session-filters">
+    ${select("Class","session-class",[["","All classes"], ...classOptions])}
+    ${select("Status","session-state",[["","All statuses"],["draft","Draft"],["active","Active"],["completed","Completed"],["finalized","Finalized"]])}
+    </div><p id="session-result-count" role="status">${items.length} sessions</p>
+    <div id="session-results">${sessionTable(items)}</div>`;
+}
+
+function bindSessionBrowser(items) {
+  const classFilter = $('[name="session-class"]');
+  if (!classFilter) return;
+  const stateFilter = $('[name="session-state"]');
+  function update() {
+    const visible = items.filter(row => (!classFilter.value || String(row.class_id) === classFilter.value) &&
+      (!stateFilter.value || row.state === stateFilter.value));
+    $("#session-results").innerHTML = visible.length ? sessionTable(visible) : empty("No sessions match these filters.");
+    $("#session-result-count").textContent = `${visible.length} of ${items.length} sessions`;
+  }
+  classFilter.addEventListener("change", update);
+  stateFilter.addEventListener("change", update);
+}
+
 function rates(rows, field) {
   const groups = new Map();
   for (const row of rows) {
@@ -502,12 +526,12 @@ async function students(detail, query) {
     html: heading("Students", "Search, edit, and import your student directory.") +
       card("Directory", `<form id="student-filter" class="inline">${input("Search name or ID","q","search",current.q,false)}
       ${select("Class","class_id",[["","All classes"], ...options(classes.items)],current.class_id)}
-      ${button("Filter")}</form>` + table(["Student","ID","Email","Status"],items.map(row => [
-        `<a href="#students/${row.id}">${e(row.name)}</a>`,e(row.id_code),e(row.email),pill(row.active ? "Active" : "Inactive"),
-      ])) + `<div class="actions"><p>${total} students · Page ${page} of ${Math.max(1,Math.ceil(total/25))}</p>
+      ${button("Apply filters")}${current.q || current.class_id ? link("Clear filters","#students") : ""}</form>` + table(["Student","ID","Email","Status"],items.map(row => [
+        `<a href="#students/${row.id}">${e(row.name)}</a>`,e(row.id_code),e(row.email || "—"),pill(row.active ? "Active" : "Inactive"),
+      ]), "No students match this search. Clear the filters or add a student below.") + `<div class="actions"><p>${total} students · Page ${page} of ${Math.max(1,Math.ceil(total/25))}</p>
       ${page > 1 ? link("Previous",pageLink(page-1)) : ""}${page*25 < total ? link("Next",pageLink(page+1)) : ""}</div>`) +
-      `<div class="split">${card("Add a student", `<form class="inline" id="student-new">${input("Name","name")}${input("Student ID","id_code")}${input("Email","email","email","",false)}${button("Add student")}</form>`)}
-      ${card("Import CSV", `<p>Use id_code, name, and an optional email column.</p><form id="student-import" class="inline"><label>CSV file<input name="file" type="file" accept=".csv,text/csv" required></label>${button("Import students")}</form>`)}</div>`,
+      `<div class="split">${card("Add a student", `<form class="form-stack" id="student-new">${input("Name","name")}${input("Student ID","id_code")}${input("Email","email","email","",false)}${button("Add student")}</form>`)}
+      ${card("Import CSV", `<p>Use id_code, name, and an optional email column.</p><form id="student-import" class="form-stack"><label>CSV file<input name="file" type="file" accept=".csv,text/csv" required></label>${button("Import students")}</form>`)}</div>`,
     bind() {
       bindForm("#student-filter", form => { location.hash = "students?" + params(data(form)); });
       bindForm("#student-new", async form => { await api("/students","POST",data(form)); toast("Student added."); render(); });
@@ -544,15 +568,23 @@ async function classes(detail, query) {
   const list = (items, name) => table(["Select","Student","ID"],items.map(row => [checkbox(row,name),e(row.name),e(row.id_code)]));
   const pageHref = page => `#classes/${detail}?${params({...current,page})}`;
   return {
-    html: heading(class_data.name,class_data.module + " · " + enrolled.length + " enrolled") + card("Class details",form(class_data)) +
-      `<div class="split">${card("Current roster", `<form id="unenroll">${list(enrolled,"id")}${enrolled.length ? button("Remove selected") : ""}</form>`)}
+    html: `<div class="actions">${link("All classes","#classes")}</div>` +
+      heading(class_data.name,class_data.module + " · " + enrolled.length + " enrolled") + card("Class details",form(class_data)) +
+      `<div class="split">${card("Current roster", `<form id="unenroll"><label>Find an enrolled student<input id="class-roster-search" type="search"></label><div class="roster-list" id="class-roster-results">${list(enrolled,"id")}</div>${enrolled.length ? button("Remove selected") : ""}</form>`)}
       ${card("Enroll students", `<form id="enrollment-search" class="inline">${input("Search directory","q","search",current.q,false)}
       ${button("Search")}</form><form id="enroll">${list(candidates,"id")}${candidates.length ? button("Enroll selected") : ""}</form>
-      <div class="actions">${directory.page > 1 ? link("Previous",pageHref(directory.page-1)) : ""}
+      <div class="actions"><p>Directory page ${directory.page} of ${Math.max(1, Math.ceil(directory.total / 25))}</p>${directory.page > 1 ? link("Previous",pageHref(directory.page-1)) : ""}
       ${directory.page*25 < directory.total ? link("Next",pageHref(directory.page+1)) : ""}</div>`)}</div>
       <div class="actions">${link("Class report","/api/reports/csv?class_id=" + detail)}</div>`,
     bind() {
       bindForm("#class-form", async element => { await api("/classes/" + detail,"PATCH",data(element)); toast("Class updated."); render(); });
+      $("#class-roster-search").addEventListener("input", event => {
+        const term = event.target.value.trim().toLowerCase();
+        const selected = new Set(all("#class-roster-results input:checked").map(box => box.value));
+        const filtered = enrolled.filter(row => `${row.name} ${row.id_code}`.toLowerCase().includes(term));
+        $("#class-roster-results").innerHTML = filtered.length ? list(filtered,"id") : empty("No enrolled students match.");
+        all("#class-roster-results input").forEach(box => { box.checked = selected.has(box.value); });
+      });
       bindForm("#enrollment-search", element => { location.hash = `classes/${detail}?${params(data(element))}`; });
       for (const [selector, remove] of [["#enroll",false],["#unenroll",true]]) {
         bindForm(selector, async element => {
@@ -572,8 +604,10 @@ async function sessions() {
       card("Create session", classes.items.length ? `<form id="session-new" class="inline">
       ${select("Class","class_id",options(classes.items))}${input("Date","day","date",today())}
       ${input("Starts at","start","time")}${input("Ends at","end","time")}${button("Create session")}</form>`
-      : `<div class="actions">${link("Create a class first","#classes")}</div>`) + card("Session history",sessionTable(sessions.items)),
-    bind() { bindForm("#session-new",async form => {
+      : `<div class="actions">${link("Create a class first","#classes")}</div>`) + card("Session history",sessionBrowser(sessions.items)),
+    bind() {
+      bindSessionBrowser(sessions.items);
+      bindForm("#session-new",async form => {
       const values = data(form);
       const {id} = await api("/sessions","POST",{...values,class_id:Number(values.class_id)});
       location.hash = "attendance/" + id;
@@ -584,7 +618,11 @@ async function sessions() {
 async function attendance(detail) {
   if (!detail) {
     const {items} = await api("/sessions");
-    return {html:heading("Attendance","Select a session to review its roster.") + card("Available sessions",sessionTable(items))};
+    return {
+      html: heading("Attendance","Open a session to check students in or review their attendance.") +
+        card("Available sessions", items.length ? sessionBrowser(items) : `<div class="actions">${link("Create a session","#sessions",true)}</div>`),
+      bind() { bindSessionBrowser(items); },
+    };
   }
   const {session,records,audit,camera_enabled} = await api("/sessions/" + detail);
   const transitions = {draft:["active","Start attendance"],active:["completed","Complete collection"],completed:["finalized","Finalize attendance"]};
@@ -596,7 +634,8 @@ async function attendance(detail) {
   const presentCount = () => records.filter(row => row.status === "Present" || row.status === "Late").length;
   const cameraActive = camera_enabled && session.state === "active";
   return {
-    html: heading(session.class_name,`${session.module} · ${session.day} · ${session.start}–${session.end} · ${session.teacher}`) +
+    html: `<div class="actions">${link("All attendance sessions","#attendance")}</div>` +
+      heading(session.class_name,`${session.module} · ${session.day} · ${session.start}–${session.end} · ${session.teacher}`) +
       `<div class="attendance-overview ${cameraActive ? "with-camera" : ""}">
         <section class="card attendance-summary">
           <div class="attendance-section-title"><h2>Session status</h2>${pill(session.state)}</div>
@@ -696,9 +735,18 @@ async function analytics(_detail,query) {
     if (!grouped.has(row.id)) grouped.set(row.id,{row,counts:{}});
     grouped.get(row.id).counts[row.status] = row.total;
   }
+  const count = status => results.filter(row => row.status === status).reduce((total, row) => total + row.total, 0);
+  const attended = count("Present") + count("Late");
+  const measured = attended + count("Absent");
+  const summary = [
+    ["Sessions with records", grouped.size], ["Present or late", attended],
+    ["Pending review", count("Pending review")],
+    ["Attendance rate", measured ? Math.round(100 * attended / measured) + "%" : "—"],
+  ];
   return {
     html: heading("Analytics","Attendance rate counts present and late students out of reviewed, non-excused records.") +
-      card("Date range",`<form id="analytics-filter" class="inline">${dates(current)}${button("Apply dates")}</form>`) +
+      `<div class="metrics">${summary.map(([label, value]) => `<div class="metric"><span>${e(label)}</span><strong>${e(value)}</strong></div>`).join("")}</div>` +
+      card("Date range",`<form id="analytics-filter" class="inline">${dates(current)}${button("Apply dates")}${current.from || current.to ? link("Clear dates","#analytics") : ""}</form>`) +
       `<div class="split">${card("Attendance over time",rates(results,"day"))}${card("Attendance by class",rates(results,"class_name"))}
       ${card("Attendance by module",rates(results,"module"))}</div>` + card("Session comparison",table(
         ["Session","Date",...statuses],[...grouped.values()].map(({row,counts}) => [
@@ -711,22 +759,58 @@ async function analytics(_detail,query) {
 async function reports(_detail,query) {
   const [classes,sessions] = await Promise.all([api("/classes"),api("/sessions")]);
   const current = Object.fromEntries(new URLSearchParams(query));
+  const finalized = sessions.items.filter(row => row.state === "finalized");
   return {
-    html:heading("Reports","Export finalized attendance by session, class, or date range.") +
-      card("Report filters",`<form id="report-filter" class="inline">${dates(current)}
+    html: heading("Reports","Download attendance from finalized sessions.") +
+      card("Report scope", `<form id="report-filter" class="inline">${dates(current)}
       ${select("Class","class_id",[["","Any class"],...options(classes.items)],current.class_id)}
-      ${select("Session","session_id",[["","Any finalized session"],...options(sessions.items.filter(row => row.state === "finalized"))],current.session_id)}
-      ${button("Apply filters")}</form>`) + card("Export attendance",`<div class="actions">
-      ${[["PDF","pdf"],["Excel","xlsx"],["CSV","csv"]].map(([label,kind]) => link("Download " + label,`/api/reports/${kind}?${params(current)}`)).join("")}</div>`),
-    bind() { bindForm("#report-filter",form => { location.hash = "reports?" + params(data(form)); }); },
+      ${select("Session","session_id",[["","Any finalized session"],...options(finalized)],current.session_id)}
+      ${button("Apply filters")}${query ? link("Clear filters","#reports") : ""}</form>`) +
+      card("Choose a format", `<div class="report-formats">
+      ${[["PDF","pdf","Ready to print or share."],["Excel","xlsx","Spreadsheet for editing and analysis."],["CSV","csv","Plain data for import into other tools."]].map(([label,kind,hint]) =>
+        `<div class="report-format"><h3>${label}</h3><p>${hint}</p>${link("Download " + label,`/api/reports/${kind}?${params(current)}`)}</div>`).join("")}</div>`),
+    bind() {
+      const form = $("#report-filter");
+      const classFilter = form.elements.class_id;
+      const sessionFilter = form.elements.session_id;
+      function updateSessions() {
+        for (const option of sessionFilter.options) {
+          const session = finalized.find(item => String(item.id) === option.value);
+          option.hidden = option.disabled = Boolean(session && classFilter.value && String(session.class_id) !== classFilter.value);
+        }
+        if (sessionFilter.selectedOptions[0]?.disabled) sessionFilter.value = "";
+      }
+      classFilter.addEventListener("change", updateSessions);
+      updateSessions();
+      bindForm("#report-filter", element => {
+        const {from, to} = data(element);
+        if (from && to && from > to) throw new Error("The end date must be on or after the start date.");
+        location.hash = "reports?" + params(data(element));
+      });
+    },
   };
 }
 
 async function settings() {
-  return {html:heading("Settings","Manage your profile and password.") +
-    card("Account",`<form id="profile" class="inline">${input("Display name","name","text",document.body.dataset.user)}
-    ${input("Current password","current_password","password","",false)}${input("New password","password","password","",false)}${button("Save settings")}</form>`),
-    bind() { bindForm("#profile",async form => { await api("/profile","PATCH",data(form)); location.reload(); }); }};
+  return {
+    html: heading("Settings","Manage your profile, password, and display preferences.") +
+      `<div class="split">${card("Profile",`<form id="profile" class="form-stack">
+        ${input("Display name","name","text",document.body.dataset.user)}${button("Save profile")}</form>`)}
+      ${card("Password",`<form id="password-settings" class="form-stack">
+        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label>
+        <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label>
+        <p>Use at least 12 characters.</p>${button("Change password")}</form>`)}</div>` +
+      card("Appearance",`<div class="actions">${select("Theme","appearance",[["dark","Dark"],["light","Light"]],document.documentElement.dataset.theme)}</div>`),
+    bind() {
+      bindForm("#profile",async form => { await api("/profile","PATCH",data(form)); location.reload(); });
+      bindForm("#password-settings",async form => {
+        await api("/profile","PATCH",{name:document.body.dataset.user,...data(form)});
+        form.reset();
+        toast("Password changed.");
+      });
+      $('[name="appearance"]').addEventListener("change", event => applyTheme(event.target.value));
+    },
+  };
 }
 
 const pages = {dashboard,students,classes,sessions,attendance,analytics,reports,settings};
@@ -766,10 +850,15 @@ function updateMenu() {
 }
 
 document.documentElement.dataset.theme = localStorage.getItem("campus-theme") || "dark";
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("campus-theme", theme);
+  const setting = $('[name="appearance"]');
+  if (setting) setting.value = theme;
+}
+
 $("#theme")?.addEventListener("click", () => {
-  const root = document.documentElement;
-  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-  localStorage.setItem("campus-theme",root.dataset.theme);
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 });
 $("#menu")?.addEventListener("click", () => {
   $(".shell").classList.toggle(matchMedia("(max-width:700px)").matches ? "drawer" : "collapsed");

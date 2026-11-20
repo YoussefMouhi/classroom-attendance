@@ -311,3 +311,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .is-sketching *, .is-sketching *::after { animation: none !important; }
   .is-sketching :is(.metric, .card)::after { display: none; }
 }
+
+.form-stack {
+  display: grid;
+  gap: .85rem;
+  align-content: start;
+}
+.form-stack > button { justify-self: start; }
+.form-stack input { width: 100%; }
+.session-filters > label { min-width: min(100%, 10rem); }
+#session-result-count { font-size: .85rem; }
+.roster-list { max-height: 24rem; overflow: auto; margin: .65rem 0; }
+.roster-list th, #attendance-roster th { background: var(--panel); }
+.roster-list th { position: sticky; top: 0; }
+.report-formats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+}
+.report-format {
+  display: grid;
+  gap: .6rem;
+  align-content: start;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.report-format h3 { margin: 0; color: var(--accent); }
+.report-format .button { justify-self: start; }
