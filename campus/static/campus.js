@@ -140,7 +140,7 @@ function cameraControls(scanLabel) {
     ${scanLabel ? `<button id="camera-capture" type="button" disabled>${scanLabel}</button>` : ""}</div>
     <div class="camera-view">
       <video id="camera-preview" class="camera-preview" autoplay playsinline muted hidden></video>
-      ${scanLabel ? "" : `<div id="camera-match" class="camera-match" hidden aria-hidden="true">
+      ${scanLabel ? "" : `<canvas id="camera-face-box" class="camera-face-box" aria-hidden="true"></canvas><div id="camera-match" class="camera-match" hidden aria-hidden="true">
         <span class="camera-match-icon">✓</span>
         <span><strong id="camera-match-name"></strong><span id="camera-match-label"></span></span>
       </div>`}
@@ -169,6 +169,30 @@ function bindCamera(scan, continuous = false) {
   let timer;
   let matchTimer;
   const matchBanner = $("#camera-match");
+  const faceBox = $("#camera-face-box");
+  function drawFaceBox(box, result) {
+    if (!faceBox) return;
+    const width = Math.round(video.clientWidth);
+    const height = Math.round(video.clientHeight);
+    faceBox.width = width;
+    faceBox.height = height;
+    if (!box || !width || !height || !video.videoWidth || !video.videoHeight) return;
+
+    const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
+    const imageWidth = scale * video.videoWidth;
+    const imageHeight = scale * video.videoHeight;
+    const [x, y, faceWidth, faceHeight] = box;
+    const side = Math.min(imageWidth, imageHeight, Math.max(faceWidth * imageWidth, faceHeight * imageHeight));
+    const left = Math.max(0, Math.min(imageWidth - side, (x + faceWidth / 2) * imageWidth - side / 2));
+    const top = Math.max(0, Math.min(imageHeight - side, (y + faceHeight / 2) * imageHeight - side / 2));
+
+    const context = faceBox.getContext("2d");
+    context.strokeStyle = {present:"#30e588", recorded:"#ffd84a", reviewed:"#ffd84a", uncertain:"#ff5059"}[result];
+    context.lineWidth = 4;
+    context.shadowColor = "#000";
+    context.shadowBlur = 3;
+    context.strokeRect((width - imageWidth) / 2 + left, (height - imageHeight) / 2 + top, side, side);
+  }
   const shownStudents = new Set();
   function showMatch(studentId, name, newlyPresent) {
     if (!matchBanner || (!newlyPresent && shownStudents.has(studentId))) return;
@@ -196,6 +220,7 @@ function bindCamera(scan, continuous = false) {
     shownStudents.clear();
     if (matchBanner) matchBanner.hidden = true;
     cameraStream?.getTracks().forEach(track => track.stop());
+    drawFaceBox(null);
     video.srcObject = null;
     video.hidden = true;
     start.disabled = false;
@@ -216,10 +241,11 @@ function bindCamera(scan, continuous = false) {
         if (!running || expected !== tick) return;
         frames.push(snapshot());
       }
-      const message = await scan(continuous ? frames : first, () => running && expected === tick, showMatch);
+      const message = await scan(continuous ? frames : first, () => running && expected === tick, showMatch, drawFaceBox);
       if (running && expected === tick) status.textContent = message;
     } catch (error) {
       if (expected !== tick) return;
+      drawFaceBox(null);
       if (error.status === 409 || error.status === 503) {
         keepGoing = false;
         stopCamera();
@@ -439,9 +465,10 @@ async function attendance(detail) {
         all("#roster input").forEach(box => { box.checked = checked.has(box.value); });
       }
       $("#roster-search")?.addEventListener("input",showRoster);
-      bindCamera(async (frames, stillRunning, showMatch) => {
+      bindCamera(async (frames, stillRunning, showMatch, drawFaceBox) => {
         const result = await api(`/sessions/${detail}/camera`, "POST", {frames});
         if (!stillRunning()) return "";
+        drawFaceBox(result.box, result.result);
         if (result.result === "uncertain") return "No confident match. Try again or check in with the teacher.";
         if (result.result === "reviewed") return result.name + " already has a teacher-reviewed status.";
         showMatch(result.student_id, result.name, result.result === "present");

@@ -413,14 +413,15 @@ def create_app(config=None):
         if not app.config["CAMERA_CHECK_IN"]:
             abort(404)
 
-    def face_vector(encoded):
-        from .vision import FrameError, embedding, normalized
+    def read_face(encoded):
+        from .vision import FrameError, face_sample, normalized
 
         if not vision_lock.acquire(blocking=False):
             abort(429, "Camera is busy. Try again.")
         try:
-            processor = app.config.get("FACE_EMBEDDER", embedding)
-            return normalized(processor(encoded))
+            processor = app.config.get("FACE_EMBEDDER")
+            vector, box = (processor(encoded), None) if processor else face_sample(encoded)
+            return normalized(vector), box
         except FrameError as error:
             abort(422, str(error))
         except ImportError:
@@ -448,7 +449,7 @@ def create_app(config=None):
         data = body()
         if not student["active"] or data.get("consent") is not True:
             abort(400, "Enroll an active student only after they agree.")
-        vector = face_vector(data.get("frame"))
+        vector, _ = read_face(data.get("frame"))
         with db():
             db().execute("""INSERT INTO face_templates(student_id,vector) VALUES(?,?)
                             ON CONFLICT(student_id) DO UPDATE SET vector=excluded.vector,consent_at=CURRENT_TIMESTAMP""",
@@ -474,9 +475,11 @@ def create_app(config=None):
         if not isinstance(frames, list) or len(frames) != 2 or frames[0] == frames[1]:
             abort(400, "The camera needs two different frames.")
         templates = [(row["student_id"], json.loads(row["vector"])) for row in candidates]
-        student_id = match(face_vector(frames[0]), templates)
-        if student_id is None or match(face_vector(frames[1]), templates) != student_id:
-            return jsonify(result="uncertain")
+        first_vector, _ = read_face(frames[0])
+        second_vector, box = read_face(frames[1])
+        student_id = match(first_vector, templates)
+        if student_id is None or match(second_vector, templates) != student_id:
+            return jsonify(result="uncertain", box=box)
 
         original = next(row["vector"] for row in candidates if row["student_id"] == student_id)
         with db():
@@ -487,15 +490,15 @@ def create_app(config=None):
                 JOIN students st ON st.id=ft.student_id JOIN records r ON r.student_id=ft.student_id
                 WHERE st.active=1 AND st.id=? AND r.session_id=?""", (student_id,sid)).fetchone()
             if candidate is None or candidate["vector"] != original:
-                return jsonify(result="uncertain")
+                return jsonify(result="uncertain", box=box)
             if candidate["status"] != STATUSES[0]:
                 return jsonify(result="recorded" if candidate["status"] == "Present" else "reviewed",
-                               student_id=student_id, name=candidate["name"])
+                               student_id=student_id, name=candidate["name"], box=box)
             db().execute("UPDATE records SET status='Present',updated=CURRENT_TIMESTAMP WHERE session_id=? AND student_id=?", (sid,student_id))
             db().execute("INSERT INTO camera_records VALUES(?,?)", (sid,student_id))
             db().execute("""INSERT INTO audit(session_id,student_id,actor,before,after,reason)
                             VALUES(?,?,?,'Pending review','Present','Camera check-in')""", (sid,student_id,g.user["id"]))
-        return jsonify(result="present",student_id=student_id,name=candidate["name"])
+        return jsonify(result="present",student_id=student_id,name=candidate["name"],box=box)
 
     def date_range():
         try:

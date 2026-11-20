@@ -9,7 +9,7 @@ class FrameError(ValueError):
     pass
 
 
-def embedding(data):
+def face_sample(data):
     import cv2
     import numpy as np
     from deepface import DeepFace
@@ -42,7 +42,9 @@ def embedding(data):
     area = faces[0]["facial_area"]
     if min(area["w"], area["h"]) < 80:
         raise FrameError("Move closer to the camera.")
-    return faces[0]["embedding"]
+    height, width = frame.shape[:2]
+    box = [area["x"] / width, area["y"] / height, area["w"] / width, area["h"] / height]
+    return faces[0]["embedding"], box
 
 
 def normalized(vector):
