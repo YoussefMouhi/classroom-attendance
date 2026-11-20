@@ -3,16 +3,20 @@
 import base64
 import binascii
 import math
+from threading import Lock
+
+
+_detector_lock = Lock()
+_detector = None
 
 
 class FrameError(ValueError):
     pass
 
 
-def face_sample(data):
+def decode_frame(data):
     import cv2
     import numpy as np
-    from deepface import DeepFace
 
     if not isinstance(data, str) or len(data) > 500_000:
         raise FrameError("Invalid camera frame.")
@@ -33,6 +37,30 @@ def face_sample(data):
     frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if frame is None:
         raise FrameError("Invalid JPEG camera frame.")
+    return frame
+
+
+def locate_face(data):
+    import cv2
+
+    frame = decode_frame(data)
+    height, width = frame.shape[:2]
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    global _detector
+    with _detector_lock:
+        if _detector is None:
+            _detector = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        faces = _detector.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(30, 30))
+    if len(faces) != 1:
+        return None
+    x, y, face_width, face_height = map(int, faces[0])
+    return [x / width, y / height, face_width / width, face_height / height]
+
+
+def face_sample(data):
+    from deepface import DeepFace
+
+    frame = decode_frame(data)
     try:
         faces = DeepFace.represent(frame, model_name="Facenet", detector_backend="opencv", align=True)
     except ValueError as exc:

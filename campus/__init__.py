@@ -456,6 +456,22 @@ def create_app(config=None):
                          (sid, json.dumps(vector)))
         return jsonify(ok=True)
 
+    @app.post("/api/sessions/<int:sid>/camera/locate")
+    @require_user
+    def locate_camera_face(sid):
+        from .vision import FrameError, locate_face
+
+        camera_allowed()
+        if owned_session(sid)["state"] != "active":
+            abort(409, "Camera tracking requires an active session.")
+        try:
+            box = locate_face(body().get("frame"))
+        except FrameError as error:
+            abort(422, str(error))
+        except ImportError:
+            abort(503, "Install requirements-vision.txt before using the camera.")
+        return jsonify(box=box)
+
     @app.post("/api/sessions/<int:sid>/camera")
     @require_user
     def camera_check_in(sid):

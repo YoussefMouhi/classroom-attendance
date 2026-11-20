@@ -148,15 +148,16 @@ function cameraControls(scanLabel) {
     <p id="camera-message" role="status">Camera is off.</p>`;
 }
 
-function encodeFaceFrame(source, width, height, canvas) {
-  const scale = Math.min(1, 800 / width, 800 / height);
+function encodeFaceFrame(source, width, height, canvas, limit = 800) {
+  const scale = Math.min(1, limit / width, limit / height);
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
 }
 
-function bindCamera(scan, continuous = false) {
+function bindCamera(scan, locate) {
+  const continuous = Boolean(locate);
   const video = $("#camera-preview");
   if (!video) return;
   const status = $("#camera-message");
@@ -168,6 +169,46 @@ function bindCamera(scan, continuous = false) {
   let running = false;
   let timer;
   let matchTimer;
+  let trackingTimer;
+  let trackedBox;
+  let recognitionColor;
+  let lastRecognitionAt = 0;
+  const trackingCanvas = document.createElement("canvas");
+
+  function overlaps(first, second) {
+    if (!first || !second) return false;
+    return first[0] < second[0] + second[2] && second[0] < first[0] + first[2] &&
+      first[1] < second[1] + second[3] && second[1] < first[1] + first[3];
+  }
+
+  function setRecognitionBox(box, result) {
+    if (!overlaps(trackedBox, box)) return;
+    recognitionColor = result;
+    lastRecognitionAt = performance.now();
+    drawFaceBox(trackedBox, result);
+  }
+
+  async function trackFace(expected) {
+    if (!running || expected !== tick) return;
+    const startedAt = performance.now();
+    try {
+      if (video.readyState < 2) return;
+      const frame = encodeFaceFrame(video, video.videoWidth, video.videoHeight, trackingCanvas, 320);
+      const {box} = await locate(frame);
+      if (!running || expected !== tick) return;
+      if (!overlaps(trackedBox, box) || performance.now() - lastRecognitionAt > 3500) recognitionColor = undefined;
+      trackedBox = box;
+      drawFaceBox(box, recognitionColor);
+    } catch {
+      if (!running || expected !== tick) return;
+      trackedBox = recognitionColor = undefined;
+      drawFaceBox(null);
+    } finally {
+      if (running && expected === tick) {
+        trackingTimer = setTimeout(() => trackFace(expected), Math.max(0, 83 - (performance.now() - startedAt)));
+      }
+    }
+  }
   const matchBanner = $("#camera-match");
   const faceBox = $("#camera-face-box");
   function drawFaceBox(box, result) {
@@ -187,7 +228,7 @@ function bindCamera(scan, continuous = false) {
     const top = Math.max(0, Math.min(imageHeight - side, (y + faceHeight / 2) * imageHeight - side / 2));
 
     const context = faceBox.getContext("2d");
-    context.strokeStyle = {present:"#30e588", recorded:"#ffd84a", reviewed:"#ffd84a", uncertain:"#ff5059"}[result];
+    context.strokeStyle = {present:"#30e588", recorded:"#ffd84a", reviewed:"#ffd84a", uncertain:"#ff5059"}[result] || "#fff";
     context.lineWidth = 4;
     context.shadowColor = "#000";
     context.shadowBlur = 3;
@@ -217,6 +258,8 @@ function bindCamera(scan, continuous = false) {
     running = false;
     clearTimeout(timer);
     clearTimeout(matchTimer);
+    clearTimeout(trackingTimer);
+    trackedBox = recognitionColor = undefined;
     shownStudents.clear();
     if (matchBanner) matchBanner.hidden = true;
     cameraStream?.getTracks().forEach(track => track.stop());
@@ -241,11 +284,10 @@ function bindCamera(scan, continuous = false) {
         if (!running || expected !== tick) return;
         frames.push(snapshot());
       }
-      const message = await scan(continuous ? frames : first, () => running && expected === tick, showMatch, drawFaceBox);
+      const message = await scan(continuous ? frames : first, () => running && expected === tick, showMatch, setRecognitionBox);
       if (running && expected === tick) status.textContent = message;
     } catch (error) {
       if (expected !== tick) return;
-      drawFaceBox(null);
       if (error.status === 409 || error.status === 503) {
         keepGoing = false;
         stopCamera();
@@ -274,7 +316,10 @@ function bindCamera(scan, continuous = false) {
       running = true;
       status.textContent = "Stand in front of the camera, one student at a time.";
       if (capture) capture.disabled = false;
-      if (continuous) timer = setTimeout(processFrame, 650);
+      if (continuous) {
+        trackFace(expected);
+        timer = setTimeout(processFrame, 650);
+      }
     } catch (error) {
       if (expected !== tick) return;
       stopCamera();
@@ -465,10 +510,10 @@ async function attendance(detail) {
         all("#roster input").forEach(box => { box.checked = checked.has(box.value); });
       }
       $("#roster-search")?.addEventListener("input",showRoster);
-      bindCamera(async (frames, stillRunning, showMatch, drawFaceBox) => {
+      bindCamera(async (frames, stillRunning, showMatch, setRecognitionBox) => {
         const result = await api(`/sessions/${detail}/camera`, "POST", {frames});
         if (!stillRunning()) return "";
-        drawFaceBox(result.box, result.result);
+        setRecognitionBox(result.box, result.result);
         if (result.result === "uncertain") return "No confident match. Try again or check in with the teacher.";
         if (result.result === "reviewed") return result.name + " already has a teacher-reviewed status.";
         showMatch(result.student_id, result.name, result.result === "present");
@@ -480,7 +525,7 @@ async function attendance(detail) {
           return result.name + " checked in.";
         }
         return result.name + " is already present.";
-      }, true);
+      }, frame => api(`/sessions/${detail}/camera/locate`, "POST", {frame}));
       $("#select-roster")?.addEventListener("click",() => {
         const boxes = all("#roster input");
         const checked = boxes.every(box => box.checked);
