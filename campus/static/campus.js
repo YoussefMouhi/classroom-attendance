@@ -280,7 +280,7 @@ function bindCamera(scan, locate) {
       const first = snapshot();
       const frames = continuous ? [first] : [];
       if (continuous) {
-        await new Promise(resolve => setTimeout(resolve, 450));
+        await new Promise(resolve => setTimeout(resolve, 180));
         if (!running || expected !== tick) return;
         frames.push(snapshot());
       }
@@ -296,7 +296,7 @@ function bindCamera(scan, locate) {
     } finally {
       if (running && expected === tick) {
         if (capture) capture.disabled = false;
-        if (keepGoing) timer = setTimeout(processFrame, 1100);
+        if (keepGoing) timer = setTimeout(processFrame, 250);
       }
     }
   };
@@ -318,7 +318,7 @@ function bindCamera(scan, locate) {
       if (capture) capture.disabled = false;
       if (continuous) {
         trackFace(expected);
-        timer = setTimeout(processFrame, 650);
+        timer = setTimeout(processFrame, 0);
       }
     } catch (error) {
       if (expected !== tick) return;

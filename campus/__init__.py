@@ -491,10 +491,12 @@ def create_app(config=None):
         if not isinstance(frames, list) or len(frames) != 2 or frames[0] == frames[1]:
             abort(400, "The camera needs two different frames.")
         templates = [(row["student_id"], json.loads(row["vector"])) for row in candidates]
-        first_vector, _ = read_face(frames[0])
-        second_vector, box = read_face(frames[1])
+        first_vector, box = read_face(frames[0])
         student_id = match(first_vector, templates)
-        if student_id is None or match(second_vector, templates) != student_id:
+        if student_id is None:
+            return jsonify(result="uncertain", box=box)
+        second_vector, box = read_face(frames[1])
+        if match(second_vector, templates) != student_id:
             return jsonify(result="uncertain", box=box)
 
         original = next(row["vector"] for row in candidates if row["student_id"] == student_id)
