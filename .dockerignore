@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements-campus.txt
+!campus/
+!campus/**
+**/__pycache__

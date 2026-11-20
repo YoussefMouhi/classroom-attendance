@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf }}">
+<title>Classroom | University Attendance</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='campus.css') }}">
+<script defer src="{{ url_for('static', filename='campus.js') }}"></script>
+</head>
+<body data-user="{{ user.name if user else '' }}">
+{% if user %}
+<div class="shell">
+<aside id="navigation">
+<a class="brand" href="#dashboard"><span class="mark" aria-hidden="true">C</span><span>Classroom<small>University attendance</small></span></a>
+<nav aria-label="Main navigation">
+{% for page in pages %}<a href="#{{ page|lower }}" data-page="{{ page|lower }}"><span aria-hidden="true">{{ ['▦','◎','▤','▧','✓','▥','▣','⚙'][loop.index0] }}</span><span>{{ page }}</span></a>{% endfor %}
+</nav>
+<button class="secondary" id="logout">Sign out</button>
+</aside>
+<div class="workspace">
+<header class="top"><button id="menu" aria-label="Toggle navigation" aria-controls="navigation" aria-expanded="true">☰</button><span>Teaching workspace</span><div class="top-right"><button id="theme" aria-label="Toggle color theme">◐</button><a href="#settings">{{ user.name }}</a></div></header>
+<main id="main" tabindex="-1"></main>
+</div>
+</div>
+{% else %}
+<main class="login">
+<div class="login-art"><div class="brand"><span class="mark">C</span> Classroom</div><div><p class="kicker">University attendance</p><h1>Manage attendance<br>for every class.</h1><p>Organize rosters, review session records, and export attendance reports from one workspace.</p></div></div>
+<div class="login-panel"><form id="login"><h1>Sign in</h1><p>Use your university attendance account.</p><label>Email<input type="email" name="email" required autocomplete="username"></label><label>Password<input type="password" name="password" required autocomplete="current-password"></label><button class="primary">Sign in</button><p class="error" id="login-error" role="alert"></p></form></div>
+</main>
+{% endif %}
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

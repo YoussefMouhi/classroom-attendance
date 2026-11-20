@@ -1,0 +1,12 @@
+services:
+  attendance:
+    build: .
+    environment:
+      ATTENDANCE_SECRET: ${ATTENDANCE_SECRET:?Set ATTENDANCE_SECRET in .env}
+      ATTENDANCE_HTTPS: ${ATTENDANCE_HTTPS:-1}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - attendance_data:/data
+volumes:
+  attendance_data:

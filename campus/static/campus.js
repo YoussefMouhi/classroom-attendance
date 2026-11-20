@@ -1,0 +1,388 @@
+"use strict";
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[character]));
+const e = escapeHtml;
+const csrf = $('meta[name="csrf-token"]').content;
+const statuses = ["Pending review", "Present", "Absent", "Late", "Excused"];
+const today = () => new Intl.DateTimeFormat("sv-SE", {timeZone: "Africa/Casablanca"}).format();
+const data = form => Object.fromEntries(new FormData(form));
+const main = $("#main");
+let toastTimer;
+let generation = 0;
+
+async function api(path, method = "GET", payload) {
+  const response = await fetch("/api" + path, {
+    method, headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "The request could not be completed.");
+  return result;
+}
+
+function toast(message) {
+  const node = $("#toast");
+  node.textContent = message;
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.hidden = true; }, 4200);
+}
+
+function bindForm(selector, action, error = toast) {
+  const form = $(selector);
+  if (!form) return;
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = $('button[type="submit"], button:not([type])', form);
+    if (button) button.disabled = true;
+    try { await action(form); }
+    catch (failure) { error(failure.message); }
+    finally { if (button) button.disabled = false; }
+  });
+}
+
+function input(label, name, type = "text", value = "", required = true) {
+  return `<label>${e(label)}<input name="${name}" type="${type}" value="${e(value)}" ${required ? "required" : ""}></label>`;
+}
+function select(label, name, options, value = "") {
+  return `<label>${e(label)}<select name="${name}">${options.map(([id, text]) =>
+    `<option value="${e(id)}" ${String(id) === String(value) ? "selected" : ""}>${e(text)}</option>`).join("")}</select></label>`;
+}
+const card = (label, content) => `<section class="card"><h2>${e(label)}</h2>${content}</section>`;
+const link = (name, target, primary = false) => `<a class="button ${primary ? "primary" : ""}" href="${target}">${e(name)}</a>`;
+const pill = status => `<span class="pill" data-status="${e(status)}">${e(status)}</span>`;
+const button = text => `<button class="primary" type="submit">${e(text)}</button>`;
+const options = items => items.map(item => [item.id, item.name || `${item.day} · ${item.class_name} · ${item.start}`]);
+const params = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value !== "")).toString();
+const empty = message => `<p class="empty">${e(message)}</p>`;
+
+function table(headings, rows, message = "No records yet.") {
+  if (!rows.length) return empty(message);
+  return `<div class="table-wrap"><table><thead><tr>${headings.map(title => `<th scope="col">${e(title)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map(value => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function heading(title, description) {
+  return `<div class="heading"><p class="kicker">Attendance workspace</p><h1>${e(title)}</h1><p>${e(description)}</p></div>`;
+}
+function sessionTable(items) {
+  return table(["Class", "Module", "Date", "Time", "Teacher", "Attended", "State"], items.map(item => [
+    `<a href="#attendance/${item.id}">${e(item.class_name)}</a>`, e(item.module), e(item.day),
+    `${e(item.start)}–${e(item.end)}`, e(item.teacher), `${item.attended}/${item.roster}`, pill(item.state),
+  ]));
+}
+
+function rates(rows, field) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = String(row[field]);
+    const entry = groups.get(key) || [0, 0];
+    if (["Present", "Late"].includes(row.status)) entry[0] += row.total;
+    if (["Present", "Late", "Absent"].includes(row.status)) entry[1] += row.total;
+    groups.set(key, entry);
+  }
+  const rated = [...groups].filter(([, [, denominator]]) => denominator > 0);
+  if (!rated.length) return empty("Attendance rates appear after records are reviewed.");
+  return `<div class="trend">${rated.map(([name, [yes, total]]) => {
+    const rate = Math.round(100 * yes / total);
+    return `<div><span>${e(name)}</span><meter min="0" max="100" value="${rate}" aria-label="${e(name)}"></meter><span>${rate}%</span></div>`;
+  }).join("")}</div>`;
+}
+
+async function dashboard() {
+  const day = today();
+  const [stats, sessions] = await Promise.all([api("/analytics?" + params({today: day})), api("/sessions")]);
+  const records = stats.results.filter(item => item.day === day);
+  const counts = status => records.filter(item => item.status === status).reduce((sum, item) => sum + item.total, 0);
+  const attended = counts("Present") + counts("Late");
+  const reviewed = attended + counts("Absent");
+  const metrics = [["Active students", stats.students], ["Classes", stats.classes],
+    ["Today's sessions", stats.today], ["Today's attendance", reviewed ? Math.round(100 * attended / reviewed) + "%" : "—"]];
+  return {html: heading("Dashboard", "Review attendance and prepare for your next class.") +
+    `<div class="metrics">${metrics.map(([label, value]) => `<div class="metric"><span>${e(label)}</span><strong>${e(value)}</strong></div>`).join("")}</div>
+    <div class="actions">${link("Create a session", "#sessions", true)}${link("Manage students", "#students")}${link("Download reports", "#reports")}</div>
+    <div class="split">${card("Attendance trend", rates(stats.results.slice(-40), "day"))}
+    ${card("Sessions requiring review", sessionTable(sessions.items.filter(x => ["active","completed"].includes(x.state)).slice(0,5)))}</div>` +
+    card("Recent sessions", sessionTable(sessions.items.slice(0, 8)))};
+}
+
+function csvStudents(text) {
+  const matrix = [];
+  let row = [], value = "", quoted = false;
+  for (let index = 0; index < text.length; index++) {
+    const ch = text[index];
+    if (ch === '"' && quoted && text[index + 1] === '"') { value += '"'; index++; }
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && [",","\n","\r"].includes(ch)) {
+      row.push(value); value = "";
+      if (ch !== ",") {
+        if (ch === "\r" && text[index + 1] === "\n") index++;
+        if (row.some(Boolean)) matrix.push(row);
+        row = [];
+      }
+    } else value += ch;
+  }
+  if (quoted) throw new Error("The CSV contains an unmatched quote.");
+  if (row.length || value) matrix.push([...row, value]);
+  const headers = (matrix.shift() || []).map(value => value.trim());
+  if (!headers.includes("id_code") || !headers.includes("name")) throw new Error("CSV headers must include id_code and name.");
+  return matrix.map(row => Object.fromEntries(headers.map((key, index) => [key, row[index] || ""])));
+}
+
+async function students(detail, query) {
+  if (detail) {
+    const {student, history} = await api("/students/" + detail);
+    return {
+      html: heading(student.name, student.id_code) +
+        card("Student profile", `<form id="student-edit" class="inline">${input("Name","name","text",student.name)}
+        ${input("Student ID","id_code","text",student.id_code)}${input("Email","email","email",student.email,false)}
+        ${select("Status","active",[["1","Active"],["0","Inactive"]],student.active)}${button("Save changes")}</form>`) +
+        card("Attendance history", table(["Date","Class","Status"], history.map(row => [e(row.day), e(row.class_name), pill(row.status)]))) +
+        `<div class="actions">${link("Back to students","#students")}${link("Student report", "/api/reports/csv?student_id=" + student.id)}</div>`,
+      bind() { bindForm("#student-edit", async form => {
+        const values = data(form);
+        await api("/students/" + detail, "PATCH", {...values, active: values.active === "1"});
+        toast("Student updated."); render();
+      }); },
+    };
+  }
+  const [{items,total,page}, classes] = await Promise.all([api("/students?" + query), api("/classes")]);
+  const current = Object.fromEntries(new URLSearchParams(query));
+  const pageLink = value => "#students?" + params({...current,page:value});
+  return {
+    html: heading("Students", "Search, edit, and import your student directory.") +
+      card("Directory", `<form id="student-filter" class="inline">${input("Search name or ID","q","search",current.q,false)}
+      ${select("Class","class_id",[["","All classes"], ...options(classes.items)],current.class_id)}
+      ${button("Filter")}</form>` + table(["Student","ID","Email","Status"],items.map(row => [
+        `<a href="#students/${row.id}">${e(row.name)}</a>`,e(row.id_code),e(row.email),pill(row.active ? "Active" : "Inactive"),
+      ])) + `<div class="actions"><p>${total} students · Page ${page} of ${Math.max(1,Math.ceil(total/25))}</p>
+      ${page > 1 ? link("Previous",pageLink(page-1)) : ""}${page*25 < total ? link("Next",pageLink(page+1)) : ""}</div>`) +
+      `<div class="split">${card("Add a student", `<form class="inline" id="student-new">${input("Name","name")}${input("Student ID","id_code")}${input("Email","email","email","",false)}${button("Add student")}</form>`)}
+      ${card("Import CSV", `<p>Use id_code, name, and an optional email column.</p><form id="student-import" class="inline"><label>CSV file<input name="file" type="file" accept=".csv,text/csv" required></label>${button("Import students")}</form>`)}</div>`,
+    bind() {
+      bindForm("#student-filter", form => { location.hash = "students?" + params(data(form)); });
+      bindForm("#student-new", async form => { await api("/students","POST",data(form)); toast("Student added."); render(); });
+      bindForm("#student-import", async form => {
+        const file = new FormData(form).get("file");
+        if (file.size > 1_000_000) throw new Error("Choose a CSV file smaller than 1 MB.");
+        const result = await api("/students","POST",{students:csvStudents(await file.text())});
+        toast(`Imported ${result.created} students.`); render();
+      });
+    },
+  };
+}
+
+async function classes(detail, query) {
+  const form = current => `<form id="class-form" class="inline">${input("Class name","name","text",current?.name)}
+    ${input("Module","module","text",current?.module)}${button(current ? "Save class" : "Create class")}</form>`;
+  if (!detail) {
+    const {items} = await api("/classes");
+    return {html: heading("Classes","Manage modules and enrollment.") +
+      card("Your classes", table(["Class","Module","Enrolled"],items.map(row => [
+        `<a href="#classes/${row.id}">${e(row.name)}</a>`, e(row.module), row.count,
+      ]))) + card("Create a class",form()),
+      bind() { bindForm("#class-form", async element => {
+        const {id} = await api("/classes","POST",data(element)); location.hash = "classes/" + id;
+      }); },
+    };
+  }
+  const current = Object.fromEntries(new URLSearchParams(query));
+  const [result, directory] = await Promise.all([api("/classes/" + detail),api("/students?" + query)]);
+  const {class_data,students: enrolled} = result;
+  const enrolledIds = new Set(enrolled.map(row => row.id));
+  const candidates = directory.items.filter(row => !enrolledIds.has(row.id));
+  const checkbox = (row, name) => `<input type="checkbox" name="${name}" value="${row.id}" aria-label="Select ${e(row.name)}">`;
+  const list = (items, name) => table(["Select","Student","ID"],items.map(row => [checkbox(row,name),e(row.name),e(row.id_code)]));
+  const pageHref = page => `#classes/${detail}?${params({...current,page})}`;
+  return {
+    html: heading(class_data.name,class_data.module + " · " + enrolled.length + " enrolled") + card("Class details",form(class_data)) +
+      `<div class="split">${card("Current roster", `<form id="unenroll">${list(enrolled,"id")}${enrolled.length ? button("Remove selected") : ""}</form>`)}
+      ${card("Enroll students", `<form id="enrollment-search" class="inline">${input("Search directory","q","search",current.q,false)}
+      ${button("Search")}</form><form id="enroll">${list(candidates,"id")}${candidates.length ? button("Enroll selected") : ""}</form>
+      <div class="actions">${directory.page > 1 ? link("Previous",pageHref(directory.page-1)) : ""}
+      ${directory.page*25 < directory.total ? link("Next",pageHref(directory.page+1)) : ""}</div>`)}</div>
+      <div class="actions">${link("Class report","/api/reports/csv?class_id=" + detail)}</div>`,
+    bind() {
+      bindForm("#class-form", async element => { await api("/classes/" + detail,"PATCH",data(element)); toast("Class updated."); render(); });
+      bindForm("#enrollment-search", element => { location.hash = `classes/${detail}?${params(data(element))}`; });
+      for (const [selector, remove] of [["#enroll",false],["#unenroll",true]]) {
+        bindForm(selector, async element => {
+          const ids = new FormData(element).getAll("id").map(Number);
+          if (!ids.length) throw new Error("Select one or more students.");
+          await api(`/classes/${detail}/enrollment`,"POST",{ids,remove}); toast("Enrollment updated."); render();
+        });
+      }
+    },
+  };
+}
+
+async function sessions() {
+  const [classes, sessions] = await Promise.all([api("/classes"),api("/sessions")]);
+  return {
+    html: heading("Sessions","Schedule teaching sessions and open their attendance records.") +
+      card("Create session", classes.items.length ? `<form id="session-new" class="inline">
+      ${select("Class","class_id",options(classes.items))}${input("Date","day","date",today())}
+      ${input("Starts at","start","time")}${input("Ends at","end","time")}${button("Create session")}</form>`
+      : `<div class="actions">${link("Create a class first","#classes")}</div>`) + card("Session history",sessionTable(sessions.items)),
+    bind() { bindForm("#session-new",async form => {
+      const values = data(form);
+      const {id} = await api("/sessions","POST",{...values,class_id:Number(values.class_id)});
+      location.hash = "attendance/" + id;
+    }); },
+  };
+}
+
+async function attendance(detail) {
+  if (!detail) {
+    const {items} = await api("/sessions");
+    return {html:heading("Attendance","Select a session to review its roster.") + card("Available sessions",sessionTable(items))};
+  }
+  const {session,records,audit} = await api("/sessions/" + detail);
+  const transitions = {draft:["active","Start attendance"],active:["completed","Complete collection"],completed:["finalized","Finalize attendance"]};
+  const transition = transitions[session.state];
+  const displayRows = rows => table(["Select","Student","ID","Status","Method","Reviewed by","Updated (UTC)"],
+    rows.map(row => [`<input type="checkbox" name="id" value="${row.student_id}" aria-label="Select ${e(row.name)}">`,
+    e(row.name),e(row.id_code),pill(row.status),e(row.method || "—"),e(row.reviewer || "—"),e(row.updated || "—")]));
+  const count = records.filter(row => row.status === statuses[0]).length;
+  return {
+    html: heading(session.class_name,`${session.module} · ${session.day} · ${session.start}–${session.end} · ${session.teacher}`) +
+      card("Session status",`<div class="actions">${pill(session.state)}<p>${records.length} students · ${count} pending review</p>
+      ${transition ? `<button id="transition" class="primary">${transition[1]}</button>` : link("Export attendance", "/api/reports/csv?session_id=" + detail)}
+      </div><p>Record attendance manually. Each student starts pending review.</p>`) +
+      (records.length ? card("Attendance roster",`<div class="actions"><label>Search roster<input type="search" id="roster-search"></label>
+      <button id="select-roster" type="button">Select visible</button></div>
+      <form id="attendance-form"><div id="roster">${displayRows(records)}</div><div class="actions">
+      ${select("Status","status",(session.state === "finalized" ? statuses.slice(1) : statuses).map(status => [status,status]),"Present")}
+      ${input("Correction reason","reason","text","",session.state === "finalized")}${button("Save selected")}</div></form>`) : "") +
+      card("Audit history",table(["When (UTC)","Teacher","Student","Previous","New","Reason"],audit.map(row => [
+        e(row.at),e(row.actor_name),e(records.find(student => student.student_id === row.student_id)?.name || "—"),
+        e(row.before),e(row.after),e(row.reason),
+      ]))),
+    bind() {
+      $("#transition")?.addEventListener("click",async event => {
+        const control = event.currentTarget;
+        control.disabled = true;
+        try { await api("/sessions/" + detail,"PATCH",{state:transition[0]}); toast("Session updated."); render(); }
+        catch (error) { toast(error.message); control.disabled = false; }
+      });
+      $("#roster-search")?.addEventListener("input",event => {
+        const query = event.target.value.trim().toLowerCase();
+        $("#roster").innerHTML = displayRows(records.filter(row => `${row.name} ${row.id_code}`.toLowerCase().includes(query)));
+      });
+      $("#select-roster")?.addEventListener("click",() => {
+        const boxes = all("#roster input");
+        const checked = boxes.every(box => box.checked);
+        boxes.forEach(box => { box.checked = !checked; });
+      });
+      bindForm("#attendance-form",async form => {
+        const values = data(form);
+        const ids = new FormData(form).getAll("id").map(Number);
+        if (!ids.length) throw new Error("Select the students whose status you want to update.");
+        await api(`/sessions/${detail}/records`,"PATCH",{ids,status:values.status,reason:values.reason});
+        toast("Attendance saved."); render();
+      });
+    },
+  };
+}
+
+const dates = current => input("From","from","date",current.from,false) + input("To","to","date",current.to,false);
+
+async function analytics(_detail,query) {
+  const {results} = await api("/analytics?" + query);
+  const current = Object.fromEntries(new URLSearchParams(query));
+  const grouped = new Map();
+  for (const row of results) {
+    if (!grouped.has(row.id)) grouped.set(row.id,{row,counts:{}});
+    grouped.get(row.id).counts[row.status] = row.total;
+  }
+  return {
+    html: heading("Analytics","Attendance rate counts present and late students out of reviewed, non-excused records.") +
+      card("Date range",`<form id="analytics-filter" class="inline">${dates(current)}${button("Apply dates")}</form>`) +
+      `<div class="split">${card("Attendance over time",rates(results,"day"))}${card("Attendance by class",rates(results,"class_name"))}
+      ${card("Attendance by module",rates(results,"module"))}</div>` + card("Session comparison",table(
+        ["Session","Date",...statuses],[...grouped.values()].map(({row,counts}) => [
+          `<a href="#attendance/${row.id}">${e(row.class_name)}</a>`,e(row.day),...statuses.map(status => counts[status] || 0),
+        ]))),
+    bind() { bindForm("#analytics-filter",form => { location.hash = "analytics?" + params(data(form)); }); },
+  };
+}
+
+async function reports(_detail,query) {
+  const [classes,sessions] = await Promise.all([api("/classes"),api("/sessions")]);
+  const current = Object.fromEntries(new URLSearchParams(query));
+  return {
+    html:heading("Reports","Export finalized attendance by session, class, or date range.") +
+      card("Report filters",`<form id="report-filter" class="inline">${dates(current)}
+      ${select("Class","class_id",[["","Any class"],...options(classes.items)],current.class_id)}
+      ${select("Session","session_id",[["","Any finalized session"],...options(sessions.items.filter(row => row.state === "finalized"))],current.session_id)}
+      ${button("Apply filters")}</form>`) + card("Export attendance",`<div class="actions">
+      ${[["PDF","pdf"],["Excel","xlsx"],["CSV","csv"]].map(([label,kind]) => link("Download " + label,`/api/reports/${kind}?${params(current)}`)).join("")}</div>`),
+    bind() { bindForm("#report-filter",form => { location.hash = "reports?" + params(data(form)); }); },
+  };
+}
+
+async function settings() {
+  return {html:heading("Settings","Manage your profile and password.") +
+    card("Account",`<form id="profile" class="inline">${input("Display name","name","text",document.body.dataset.user)}
+    ${input("Current password","current_password","password","",false)}${input("New password","password","password","",false)}${button("Save settings")}</form>`),
+    bind() { bindForm("#profile",async form => { await api("/profile","PATCH",data(form)); location.reload(); }); }};
+}
+
+const pages = {dashboard,students,classes,sessions,attendance,analytics,reports,settings};
+
+async function render() {
+  const serial = ++generation;
+  const [path, query = ""] = location.hash.slice(1).split("?");
+  const [requested, detail] = path.split("/");
+  const page = Object.hasOwn(pages,requested) ? requested : "dashboard";
+  all("[data-page]").forEach(node => {
+    if (node.dataset.page === page) node.setAttribute("aria-current","page");
+    else node.removeAttribute("aria-current");
+  });
+  $(".shell").classList.remove("drawer");
+  updateMenu();
+  main.setAttribute("aria-busy","true");
+  try {
+    const result = await pages[page](/^\d+$/.test(detail || "") ? detail : undefined,query);
+    if (serial !== generation) return;
+    main.innerHTML = result.html;
+    result.bind?.();
+  } catch (error) {
+    if (serial !== generation) return;
+    main.innerHTML = heading("Unable to load page",error.message);
+    if (error.message.includes("authorized")) location.reload();
+  } finally {
+    if (serial === generation) main.removeAttribute("aria-busy");
+  }
+}
+
+function updateMenu() {
+  const mobile = matchMedia("(max-width:700px)").matches;
+  const shell = $(".shell");
+  $("#menu")?.setAttribute("aria-expanded",String(mobile ? shell.classList.contains("drawer") : !shell.classList.contains("collapsed")));
+}
+
+document.documentElement.dataset.theme = localStorage.getItem("campus-theme") || "light";
+$("#theme")?.addEventListener("click", () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("campus-theme",root.dataset.theme);
+});
+$("#menu")?.addEventListener("click", () => {
+  $(".shell").classList.toggle(matchMedia("(max-width:700px)").matches ? "drawer" : "collapsed");
+  updateMenu();
+});
+$("#logout")?.addEventListener("click",async () => {
+  try { await api("/logout","POST"); location.reload(); }
+  catch (error) { toast(error.message); }
+});
+bindForm("#login",async form => { await api("/login","POST",data(form)); location.reload(); },
+  message => { $("#login-error").textContent = message; });
+if (main) {
+  window.addEventListener("hashchange",render);
+  window.addEventListener("resize",updateMenu);
+  render();
+}
