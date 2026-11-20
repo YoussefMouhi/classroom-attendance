@@ -449,11 +449,16 @@ def create_app(config=None):
         data = body()
         if not student["active"] or data.get("consent") is not True:
             abort(400, "Enroll an active student only after they agree.")
-        vector, _ = read_face(data.get("frame"))
+        frames = data.get("frames", [data.get("frame")])
+        if (not isinstance(frames, list) or not 1 <= len(frames) <= 3
+                or any(not isinstance(frame, str) or not frame for frame in frames)
+                or len(set(frames)) != len(frames)):
+            abort(400, "Choose one to three different photos of this student.")
+        references = [read_face(frame)[0] for frame in frames]
         with db():
             db().execute("""INSERT INTO face_templates(student_id,vector) VALUES(?,?)
                             ON CONFLICT(student_id) DO UPDATE SET vector=excluded.vector,consent_at=CURRENT_TIMESTAMP""",
-                         (sid, json.dumps(vector)))
+                         (sid, json.dumps(references[0] if len(references) == 1 else references)))
         return jsonify(ok=True)
 
     @app.post("/api/sessions/<int:sid>/camera/locate")
@@ -490,7 +495,13 @@ def create_app(config=None):
         frames = data.get("frames")
         if not isinstance(frames, list) or len(frames) != 2 or frames[0] == frames[1]:
             abort(400, "The camera needs two different frames.")
-        templates = [(row["student_id"], json.loads(row["vector"])) for row in candidates]
+        templates = []
+        for row in candidates:
+            references = json.loads(row["vector"])
+            # Existing enrollments store one flat vector.
+            if not isinstance(references[0], list):
+                references = [references]
+            templates.append((row["student_id"], references))
         first_vector, box = read_face(frames[0])
         student_id = match(first_vector, templates)
         if student_id is None:

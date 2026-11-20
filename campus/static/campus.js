@@ -396,34 +396,40 @@ async function students(detail, query) {
         ${camera_enabled && student.active ? `<p>Confirm consent before submitting a face photo. Students can also check in with the teacher.</p>
         <label class="consent"><input type="checkbox" id="face-consent"> The student agreed to face check-in.</label>
         <form id="face-upload" class="inline">
-          <label>Student photo (JPEG or PNG)<input name="photo" type="file" accept="image/jpeg,image/png" required></label>
+          <label>Student photos (JPEG or PNG)<input name="photo" type="file" accept="image/jpeg,image/png" multiple required></label>
           ${button("Upload and enroll")}
         </form>
-        <p>Use a clear photo of this student alone. A new enrollment replaces the previous template.</p>
+        <p>Add up to three photos of this student alone. Use one from the front and one each with the student turned slightly left and right. A new enrollment replaces the previous photos’ templates.</p>
         ${cameraControls("Capture and enroll")}` : ""}
         ${face_enrolled ? '<div><button id="face-remove" type="button">Remove face template</button></div>' : ""}`) : "") +
         card("Attendance history", table(["Date","Class","Status"], history.map(row => [e(row.day), e(row.class_name), pill(row.status)]))) +
         `<div class="actions">${link("Back to students","#students")}${link("Student report", "/api/reports/csv?student_id=" + student.id)}</div>`,
       bind() {
-        async function enrollFace(frame) {
+        async function enrollFace(frames) {
           if (!$("#face-consent")?.checked) throw new Error("Confirm the student's consent before enrolling.");
-          await api("/students/" + detail + "/face", "POST", {frame,consent:true});
+          await api("/students/" + detail + "/face", "POST", {frames,consent:true});
           toast("Face template saved."); render();
         }
-        bindCamera(enrollFace);
+        bindCamera(frame => enrollFace([frame]));
         bindForm("#face-upload", async form => {
           if (!$("#face-consent").checked) throw new Error("Confirm the student's consent before enrolling.");
-          const photo = new FormData(form).get("photo");
-          if (!photo?.size || !["image/jpeg", "image/png"].includes(photo.type)) {
-            throw new Error("Choose a JPEG or PNG photo.");
+          const photos = new FormData(form).getAll("photo");
+          if (photos.length < 1 || photos.length > 3 ||
+              photos.some(photo => !photo.size || !["image/jpeg", "image/png"].includes(photo.type))) {
+            throw new Error("Choose one to three JPEG or PNG photos.");
           }
-          if (photo.size > 12 * 1024 * 1024) throw new Error("Choose a photo under 12 MB.");
-          let bitmap;
-          try { bitmap = await createImageBitmap(photo); }
-          catch { throw new Error("This photo could not be opened. Try another JPEG or PNG."); }
-          try {
-            await enrollFace(encodeFaceFrame(bitmap, bitmap.width, bitmap.height, document.createElement("canvas")));
-          } finally { bitmap.close(); }
+          if (photos.some(photo => photo.size > 12 * 1024 * 1024)) throw new Error("Choose photos under 12 MB each.");
+          const canvas = document.createElement("canvas");
+          const frames = [];
+          for (const photo of photos) {
+            let bitmap;
+            try { bitmap = await createImageBitmap(photo); }
+            catch { throw new Error("One of the photos could not be opened. Try another JPEG or PNG."); }
+            try {
+              frames.push(encodeFaceFrame(bitmap, bitmap.width, bitmap.height, canvas));
+            } finally { bitmap.close(); }
+          }
+          await enrollFace(frames);
         });
         $("#face-remove")?.addEventListener("click", async () => {
           try { await api("/students/" + detail + "/face", "DELETE"); toast("Face template removed."); render(); }

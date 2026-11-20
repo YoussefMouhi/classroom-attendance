@@ -87,6 +87,7 @@ class AttendanceTest(unittest.TestCase):
         self.app.config["FACE_EMBEDDER"] = {
             "reference": [1, 0, 0], "scan-1": [.99, .01, 0],
             "scan-2": [.99, 0, .01], "other": [0, 1, 0],
+            "angle-reference": [.6, .8, 0], "angle-scan": [.6, .8, .01],
         }.__getitem__
         self.assertEqual(self.send("post", "/students", {
             "students": [{"name": "Student A", "id_code": "S1"}, {"name": "Student B", "id_code": "S2"}],
@@ -106,7 +107,12 @@ class AttendanceTest(unittest.TestCase):
         self.assertEqual(self.send("post", base + "/camera", scan).status_code, 409)
         self.send("patch", base, {"state": "active"})
         self.assertEqual(self.send("post", base + "/camera", {"frames": ["scan-1", "other"]}).json["result"], "uncertain")
-        self.assertEqual(self.send("post", base + "/camera", scan).json["result"], "present")
+        angle_scan = {"frames": ["angle-reference", "angle-scan"]}
+        self.assertEqual(self.send("post", base + "/camera", angle_scan).json["result"], "uncertain")
+        self.assertEqual(self.send("post", face, {
+            "consent": True, "frames": ["reference", "angle-reference"],
+        }).status_code, 200)
+        self.assertEqual(self.send("post", base + "/camera", angle_scan).json["result"], "present")
         self.assertEqual(self.send("post", base + "/camera", scan).json["result"], "recorded")
         result = self.client.get("/api" + base).json
         self.assertEqual([(row["status"], row["method"]) for row in result["records"]],

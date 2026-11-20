@@ -111,7 +111,10 @@ def distance(first, second):
 
 
 def match(vector, candidates):
-    ranked = sorted((distance(vector, template), student_id) for student_id, template in candidates)
+    ranked = sorted(
+        (min(distance(vector, reference) for reference in references), student_id)
+        for student_id, references in candidates
+    )
     if not ranked or ranked[0][0] > 0.35:
         return None
     if len(ranked) > 1 and ranked[1][0] - ranked[0][0] < 0.08:
