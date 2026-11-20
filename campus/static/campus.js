@@ -142,6 +142,14 @@ function cameraControls(scanLabel) {
     <p id="camera-message" role="status">Camera is off.</p>`;
 }
 
+function encodeFaceFrame(source, width, height, canvas) {
+  const scale = Math.min(1, 800 / width, 800 / height);
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+}
+
 function bindCamera(scan, continuous = false) {
   const video = $("#camera-preview");
   if (!video) return;
@@ -156,11 +164,7 @@ function bindCamera(scan, continuous = false) {
   let tick = 0;
   const snapshot = () => {
     if (video.readyState < 2) throw new Error("Wait for the camera preview.");
-    const scale = Math.min(1, 800 / video.videoWidth, 800 / video.videoHeight);
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+    return encodeFaceFrame(video, video.videoWidth, video.videoHeight, canvas);
   };
   stopCamera = () => {
     tick++;
@@ -240,17 +244,37 @@ async function students(detail, query) {
         ${select("Status","active",[["1","Active"],["0","Inactive"]],student.active)}${button("Save changes")}</form>`) +
         (camera_enabled && student.active || face_enrolled ? card("Face enrollment", `
         <p>${face_enrolled ? "This student has an enrolled face template." : "This student has no face template."}</p>
-        ${camera_enabled && student.active ? `<p>Confirm consent before capturing a face. Students can also check in with the teacher.</p>
+        ${camera_enabled && student.active ? `<p>Confirm consent before submitting a face photo. Students can also check in with the teacher.</p>
         <label class="consent"><input type="checkbox" id="face-consent"> The student agreed to face check-in.</label>
+        <form id="face-upload" class="inline">
+          <label>Student photo (JPEG or PNG)<input name="photo" type="file" accept="image/jpeg,image/png" required></label>
+          ${button("Upload and enroll")}
+        </form>
+        <p>Use a clear photo of this student alone. A new enrollment replaces the previous template.</p>
         ${cameraControls("Capture and enroll")}` : ""}
         ${face_enrolled ? '<div><button id="face-remove" type="button">Remove face template</button></div>' : ""}`) : "") +
         card("Attendance history", table(["Date","Class","Status"], history.map(row => [e(row.day), e(row.class_name), pill(row.status)]))) +
         `<div class="actions">${link("Back to students","#students")}${link("Student report", "/api/reports/csv?student_id=" + student.id)}</div>`,
       bind() {
-        bindCamera(async frame => {
-          if (!$("#face-consent").checked) throw new Error("Confirm the student's consent before enrolling.");
+        async function enrollFace(frame) {
+          if (!$("#face-consent")?.checked) throw new Error("Confirm the student's consent before enrolling.");
           await api("/students/" + detail + "/face", "POST", {frame,consent:true});
           toast("Face template saved."); render();
+        }
+        bindCamera(enrollFace);
+        bindForm("#face-upload", async form => {
+          if (!$("#face-consent").checked) throw new Error("Confirm the student's consent before enrolling.");
+          const photo = new FormData(form).get("photo");
+          if (!photo?.size || !["image/jpeg", "image/png"].includes(photo.type)) {
+            throw new Error("Choose a JPEG or PNG photo.");
+          }
+          if (photo.size > 12 * 1024 * 1024) throw new Error("Choose a photo under 12 MB.");
+          let bitmap;
+          try { bitmap = await createImageBitmap(photo); }
+          catch { throw new Error("This photo could not be opened. Try another JPEG or PNG."); }
+          try {
+            await enrollFace(encodeFaceFrame(bitmap, bitmap.width, bitmap.height, document.createElement("canvas")));
+          } finally { bitmap.close(); }
         });
         $("#face-remove")?.addEventListener("click", async () => {
           try { await api("/students/" + detail + "/face", "DELETE"); toast("Face template removed."); render(); }
