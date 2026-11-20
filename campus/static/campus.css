@@ -223,6 +223,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   vector-effect: non-scaling-stroke;
 }
 .dashboard-pencil .draft-guides { opacity: .34; stroke-width: .75; }
+.dashboard-pencil .draft-details { opacity: .62; stroke-width: .85; }
 .dashboard-replay { display: flex; justify-content: end; }
 .dashboard-replay button { color: var(--accent); }
 
@@ -236,17 +237,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .is-sketching .heading { animation: classroom-content .4s .3s ease-out both; }
 .is-sketching :is(.metric, .card) {
-  animation: classroom-fill .46s var(--reveal-at) ease-out both;
+  animation: classroom-fill .72s var(--reveal-at) ease-out both;
 }
 .is-sketching :is(.metric, .card) > :not(.dashboard-pencil) {
-  animation: classroom-content .42s var(--reveal-at) ease-out both;
+  animation: classroom-card-content .65s var(--reveal-at) cubic-bezier(.22,.68,.28,1) both;
 }
 .is-sketching .dashboard-pencil {
   animation: classroom-pencil-on .15s ease-out both,
-    classroom-pencil-off .42s var(--reveal-at) ease-out forwards;
+    classroom-pencil-off .66s var(--reveal-at) ease-out forwards;
 }
 .is-sketching .dashboard-pencil path {
-  animation: classroom-pencil-line .76s cubic-bezier(.28,.68,.3,1) both;
+  animation: classroom-pencil-line .95s cubic-bezier(.32,.56,.38,1) both;
+}
+.is-sketching .dashboard-pencil .draft-guides { animation-duration: .66s; }
+.is-sketching .dashboard-pencil .draft-crosslines { animation-delay: .2s; }
+.is-sketching .dashboard-pencil .draft-details {
+  animation-delay: .35s;
+  animation-duration: .85s;
+}
+.is-sketching :is(.metric, .card)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 36%, var(--focus) 50%, transparent 64%);
+  background-size: 240% 100%;
+  animation: classroom-ink-sweep .76s var(--reveal-at) ease-in-out both;
 }
 .is-sketching .trend meter {
   animation: classroom-meter .65s var(--reveal-at) ease-out both;
@@ -259,6 +276,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 @keyframes classroom-content {
   from { opacity: 0; transform: translateY(.28rem); }
+}
+@keyframes classroom-card-content {
+  from { opacity: 0; transform: translateY(.42rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes classroom-ink-sweep {
+  0% { opacity: 0; background-position: 100% 50%; }
+  30% { opacity: .14; }
+  74% { opacity: .09; }
+  100% { opacity: 0; background-position: 0 50%; }
 }
 @keyframes classroom-fill {
   from { background: transparent; border-color: transparent; }
@@ -281,5 +308,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 @media (prefers-reduced-motion: reduce) {
   .dashboard-replay { display: none; }
-  .is-sketching * { animation: none !important; }
+  .is-sketching *, .is-sketching *::after { animation: none !important; }
+  .is-sketching :is(.metric, .card)::after { display: none; }
 }

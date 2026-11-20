@@ -121,7 +121,9 @@ function bindDashboardReveal() {
   const root = $(".dashboard-reveal");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const pencil = `<svg class="dashboard-pencil" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-    <path class="draft-guides" pathLength="100" d="M0 10 H100 M0 23 H100 M0 80 H100 M10 0 V100 M33 0 V100 M66 0 V100 M90 0 V100 M4 5 H11 M7 2 V8 M89 95 H96 M93 92 V98" />
+    <path class="draft-guides" pathLength="100" d="M0 10 H100 M0 23 H100 M0 80 H100" />
+    <path class="draft-guides draft-crosslines" pathLength="100" d="M10 0 V100 M33 0 V100 M66 0 V100 M90 0 V100 M4 5 H11 M7 2 V8 M89 95 H96 M93 92 V98" />
+    <path class="draft-details" pathLength="100" d="M8 18 H40 V25 H8 Z M8 36 H22 V54 H8 Z M25 36 H46 M25 44 H63 M8 67 H92 M8 75 H70 M8 83 H84" />
     <path pathLength="100" d="M5 0.7 L43 1.1 94 0.8 Q99 1 99.2 5 L98.6 54 99.1 94 Q99 99 94 99 L51 98.6 6 99.1 Q1 99 1 94 L1.3 55 0.9 6 Q1 1 5 0.7 Z" />
   </svg>`;
   all(".metric, .card", root).forEach(card => card.insertAdjacentHTML("afterbegin", pencil));
