@@ -83,6 +83,42 @@ class AttendanceTest(unittest.TestCase):
         self.assertNotEqual(self.runner.invoke(args=args).exit_code, 0)
         self.assertEqual(self.client.get("/api/students").json["total"], 1)
 
+    def test_camera_enrollment_and_check_in(self):
+        self.app.config["FACE_EMBEDDER"] = {
+            "reference": [1, 0, 0], "scan-1": [.99, .01, 0],
+            "scan-2": [.99, 0, .01], "other": [0, 1, 0],
+        }.__getitem__
+        self.assertEqual(self.send("post", "/students", {
+            "students": [{"name": "Student A", "id_code": "S1"}, {"name": "Student B", "id_code": "S2"}],
+        }).status_code, 201)
+        first, second = [row["id"] for row in self.client.get("/api/students").json["items"]]
+        face = f"/students/{first}/face"
+        self.assertEqual(self.send("post", face, {"consent": True, "frame": "reference"}).status_code, 404)
+        self.app.config["CAMERA_CHECK_IN"] = True
+        self.assertEqual(self.send("post", face, {"frame": "reference"}).status_code, 400)
+        self.assertEqual(self.send("post", face, {"consent": True, "frame": "reference"}).status_code, 200)
+
+        cid = self.send("post", "/classes", {"name": "Camera class", "module": "Testing"}).json["id"]
+        self.send("post", f"/classes/{cid}/enrollment", {"ids": [first, second]})
+        sid = self.send("post", "/sessions", {"class_id": cid, "day": "2026-11-20", "start": "10:00", "end": "11:00"}).json["id"]
+        base = f"/sessions/{sid}"
+        scan = {"frames": ["scan-1", "scan-2"]}
+        self.assertEqual(self.send("post", base + "/camera", scan).status_code, 409)
+        self.send("patch", base, {"state": "active"})
+        self.assertEqual(self.send("post", base + "/camera", {"frames": ["scan-1", "other"]}).json["result"], "uncertain")
+        self.assertEqual(self.send("post", base + "/camera", scan).json["result"], "present")
+        self.assertEqual(self.send("post", base + "/camera", scan).json["result"], "recorded")
+        result = self.client.get("/api" + base).json
+        self.assertEqual([(row["status"], row["method"]) for row in result["records"]],
+                         [("Present", "Camera check-in"), ("Pending review", None)])
+        self.assertEqual(sum(row["reason"] == "Camera check-in" for row in result["audit"]), 1)
+        self.send("patch", base + "/records", {"ids": [first], "status": "Late"})
+        self.assertEqual(self.send("post", base + "/camera", scan).json["result"], "reviewed")
+        self.assertEqual(self.client.get("/api" + base).json["records"][0]["method"], "Teacher recorded")
+        self.assertEqual(self.send("delete", face, {}).status_code, 200)
+        self.assertFalse(self.client.get("/api/students/" + str(first)).json["face_enrolled"])
+        self.assertEqual(self.send("post", base + "/camera", scan).status_code, 409)
+
     def test_large_rosters(self):
         for count in (50,170,300):
             with self.subTest(count=count):

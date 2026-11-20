@@ -1,9 +1,11 @@
 import csv
 import hmac
 import io
+import json
 import os
 import secrets
 import sqlite3
+from threading import Lock
 from time import time as unix_time
 from datetime import date, time
 from functools import wraps
@@ -25,11 +27,14 @@ def create_app(config=None):
         SESSION_COOKIE_SECURE=os.getenv("ATTENDANCE_HTTPS", "1") == "1",
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=2_000_000,
+        CAMERA_CHECK_IN=os.getenv("ATTENDANCE_CAMERA", "0") == "1",
     )
     app.config.update(config or {})
     if not app.secret_key or len(app.secret_key) < 32:
         raise RuntimeError("Set ATTENDANCE_SECRET to at least 32 characters")
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
+
+    vision_lock = Lock()
 
     def db():
         if "db" not in g:
@@ -270,7 +275,9 @@ def create_app(config=None):
             with db():
                 db().execute("UPDATE students SET id_code=?,name=?,email=?,active=? WHERE id=?", (field(data,"id_code",40),field(data,"name"),field(data,"email",254,True),active,sid))
             return jsonify(ok=True)
-        return jsonify(student=current, history=rows("""SELECT s.id,s.day,c.name AS class_name,r.status FROM records r JOIN sessions s ON
+        return jsonify(student=current, camera_enabled=app.config["CAMERA_CHECK_IN"],
+                       face_enrolled=db().execute("SELECT 1 FROM face_templates WHERE student_id=?", (sid,)).fetchone() is not None,
+                       history=rows("""SELECT s.id,s.day,c.name AS class_name,r.status FROM records r JOIN sessions s ON
             s.id=r.session_id JOIN classes c ON c.id=s.class_id WHERE r.student_id=? AND c.owner=? ORDER BY s.day DESC LIMIT 250""", sid,g.user["id"]))
 
     @app.route("/api/classes", methods=["GET", "POST"])
@@ -343,15 +350,17 @@ def create_app(config=None):
 
     def roster(sid):
         return rows("""SELECT r.student_id,st.name,st.id_code,r.status,r.updated,u.name AS reviewer,
-             CASE WHEN r.reviewer IS NOT NULL THEN 'Teacher recorded' END AS method
+             CASE WHEN cr.student_id IS NOT NULL THEN 'Camera check-in'
+                  WHEN r.reviewer IS NOT NULL THEN 'Teacher recorded' END AS method
              FROM records r JOIN students st ON st.id=r.student_id LEFT JOIN users u ON u.id=r.reviewer
+             LEFT JOIN camera_records cr ON cr.session_id=r.session_id AND cr.student_id=r.student_id
              WHERE r.session_id=? ORDER BY st.name,st.id""", sid)
 
     @app.route("/api/sessions/<int:sid>", methods=["GET", "PATCH"])
     @require_user
     def edit_session(sid):
         if request.method == "GET":
-            return jsonify(session=owned_session(sid),records=roster(sid),audit=rows(
+            return jsonify(camera_enabled=app.config["CAMERA_CHECK_IN"],session=owned_session(sid),records=roster(sid),audit=rows(
                 "SELECT a.*,u.name AS actor_name FROM audit a JOIN users u ON u.id=a.actor WHERE session_id=? ORDER BY a.id DESC LIMIT 100",sid))
         target = field(body(),"state")
         previous = {"active":"draft","completed":"active","finalized":"completed"}
@@ -393,11 +402,100 @@ def create_app(config=None):
             for student_id in set(ids):
                 old=one("SELECT status FROM records WHERE session_id=? AND student_id=?",sid,student_id)["status"]
                 if old != status:
+                    db().execute("DELETE FROM camera_records WHERE session_id=? AND student_id=?", (sid,student_id))
                     db().execute("UPDATE records SET status=?,reviewer=?,updated=CURRENT_TIMESTAMP WHERE session_id=? AND student_id=?",
                                  (status,g.user["id"],sid,student_id))
                     db().execute("INSERT INTO audit(session_id,student_id,actor,before,after,reason) VALUES(?,?,?,?,?,?)",
                                  (sid,student_id,g.user["id"],old,status,reason or "Teacher review"))
         return jsonify(ok=True)
+
+    def camera_allowed():
+        if not app.config["CAMERA_CHECK_IN"]:
+            abort(404)
+
+    def face_vector(encoded):
+        from .vision import FrameError, embedding, normalized
+
+        if not vision_lock.acquire(blocking=False):
+            abort(429, "Camera is busy. Try again.")
+        try:
+            processor = app.config.get("FACE_EMBEDDER", embedding)
+            return normalized(processor(encoded))
+        except FrameError as error:
+            abort(422, str(error))
+        except ImportError:
+            abort(503, "Install requirements-vision.txt before using the camera.")
+        except (OSError, RuntimeError, ValueError):
+            app.logger.warning("FaceNet could not initialize or process a frame.")
+            abort(503, "FaceNet could not process the camera frame. Check the model installation.")
+        finally:
+            vision_lock.release()
+
+    @app.errorhandler(422)
+    @app.errorhandler(503)
+    def camera_error(error):
+        return jsonify(error=error.description), error.code
+
+    @app.route("/api/students/<int:sid>/face", methods=["POST", "DELETE"])
+    @require_user
+    def enroll_face(sid):
+        student = owned_student(sid)
+        if request.method == "DELETE":
+            with db():
+                db().execute("DELETE FROM face_templates WHERE student_id=?", (sid,))
+            return jsonify(ok=True)
+        camera_allowed()
+        data = body()
+        if not student["active"] or data.get("consent") is not True:
+            abort(400, "Enroll an active student only after they agree.")
+        vector = face_vector(data.get("frame"))
+        with db():
+            db().execute("""INSERT INTO face_templates(student_id,vector) VALUES(?,?)
+                            ON CONFLICT(student_id) DO UPDATE SET vector=excluded.vector,consent_at=CURRENT_TIMESTAMP""",
+                         (sid, json.dumps(vector)))
+        return jsonify(ok=True)
+
+    @app.post("/api/sessions/<int:sid>/camera")
+    @require_user
+    def camera_check_in(sid):
+        from .vision import match
+
+        camera_allowed()
+        if owned_session(sid)["state"] != "active":
+            abort(409, "Camera check-in requires an active session.")
+        candidates = rows("""SELECT ft.student_id,ft.vector FROM face_templates ft
+                             JOIN records r ON r.student_id=ft.student_id
+                             JOIN students st ON st.id=ft.student_id
+                             WHERE r.session_id=? AND st.active=1""", sid)
+        if not candidates:
+            abort(409, "Enroll consenting students from their profiles first.")
+        data = body()
+        frames = data.get("frames")
+        if not isinstance(frames, list) or len(frames) != 2 or frames[0] == frames[1]:
+            abort(400, "The camera needs two different frames.")
+        templates = [(row["student_id"], json.loads(row["vector"])) for row in candidates]
+        student_id = match(face_vector(frames[0]), templates)
+        if student_id is None or match(face_vector(frames[1]), templates) != student_id:
+            return jsonify(result="uncertain")
+
+        original = next(row["vector"] for row in candidates if row["student_id"] == student_id)
+        with db():
+            db().execute("BEGIN IMMEDIATE")
+            if owned_session(sid)["state"] != "active":
+                abort(409, "The session is no longer active.")
+            candidate = db().execute("""SELECT st.name,ft.vector,r.status FROM face_templates ft
+                JOIN students st ON st.id=ft.student_id JOIN records r ON r.student_id=ft.student_id
+                WHERE st.active=1 AND st.id=? AND r.session_id=?""", (student_id,sid)).fetchone()
+            if candidate is None or candidate["vector"] != original:
+                return jsonify(result="uncertain")
+            if candidate["status"] != STATUSES[0]:
+                return jsonify(result="recorded" if candidate["status"] == "Present" else "reviewed",
+                               student_id=student_id, name=candidate["name"])
+            db().execute("UPDATE records SET status='Present',updated=CURRENT_TIMESTAMP WHERE session_id=? AND student_id=?", (sid,student_id))
+            db().execute("INSERT INTO camera_records VALUES(?,?)", (sid,student_id))
+            db().execute("""INSERT INTO audit(session_id,student_id,actor,before,after,reason)
+                            VALUES(?,?,?,'Pending review','Present','Camera check-in')""", (sid,student_id,g.user["id"]))
+        return jsonify(result="present",student_id=student_id,name=candidate["name"])
 
     def date_range():
         try:

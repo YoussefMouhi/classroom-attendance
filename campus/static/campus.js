@@ -20,7 +20,7 @@ async function api(path, method = "GET", payload) {
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "The request could not be completed.");
+  if (!response.ok) throw Object.assign(new Error(result.error || "The request could not be completed."), {status: response.status});
   return result;
 }
 
@@ -132,17 +132,131 @@ function csvStudents(text) {
   return matrix.map(row => Object.fromEntries(headers.map((key, index) => [key, row[index] || ""])));
 }
 
+let stopCamera = () => {};
+
+function cameraControls(scanLabel) {
+  return `<div class="actions"><button id="camera-start" type="button" class="primary">Start camera</button>
+    <button id="camera-stop" type="button" disabled>Stop camera</button>
+    ${scanLabel ? `<button id="camera-capture" type="button" disabled>${scanLabel}</button>` : ""}</div>
+    <video id="camera-preview" class="camera-preview" autoplay playsinline muted hidden></video>
+    <p id="camera-message" role="status">Camera is off.</p>`;
+}
+
+function bindCamera(scan, continuous = false) {
+  const video = $("#camera-preview");
+  if (!video) return;
+  const status = $("#camera-message");
+  const start = $("#camera-start");
+  const stop = $("#camera-stop");
+  const capture = $("#camera-capture");
+  const canvas = document.createElement("canvas");
+  let cameraStream;
+  let running = false;
+  let timer;
+  let tick = 0;
+  const snapshot = () => {
+    if (video.readyState < 2) throw new Error("Wait for the camera preview.");
+    const scale = Math.min(1, 800 / video.videoWidth, 800 / video.videoHeight);
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+  };
+  stopCamera = () => {
+    tick++;
+    running = false;
+    clearTimeout(timer);
+    cameraStream?.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+    video.hidden = true;
+    start.disabled = false;
+    stop.disabled = true;
+    if (capture) capture.disabled = true;
+    status.textContent = "Camera is off.";
+  };
+  const processFrame = async () => {
+    if (!running) return;
+    const expected = tick;
+    if (capture) capture.disabled = true;
+    let keepGoing = continuous;
+    try {
+      const first = snapshot();
+      const frames = continuous ? [first] : [];
+      if (continuous) {
+        await new Promise(resolve => setTimeout(resolve, 450));
+        if (!running || expected !== tick) return;
+        frames.push(snapshot());
+      }
+      const message = await scan(continuous ? frames : first, () => running && expected === tick);
+      if (running && expected === tick) status.textContent = message;
+    } catch (error) {
+      if (expected !== tick) return;
+      if (error.status === 409 || error.status === 503) {
+        keepGoing = false;
+        stopCamera();
+      }
+      status.textContent = error.message;
+    } finally {
+      if (running && expected === tick) {
+        if (capture) capture.disabled = false;
+        if (keepGoing) timer = setTimeout(processFrame, 1100);
+      }
+    }
+  };
+  start.onclick = async () => {
+    const expected = ++tick;
+    start.disabled = true;
+    stop.disabled = false;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Open the app on localhost or HTTPS to use the camera.");
+      const stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:800},height:{ideal:600}},audio:false});
+      if (expected !== tick) { stream.getTracks().forEach(track => track.stop()); return; }
+      cameraStream = stream;
+      video.srcObject = stream;
+      video.hidden = false;
+      await video.play();
+      if (expected !== tick) return;
+      running = true;
+      status.textContent = "Stand in front of the camera, one student at a time.";
+      if (capture) capture.disabled = false;
+      if (continuous) timer = setTimeout(processFrame, 650);
+    } catch (error) {
+      if (expected !== tick) return;
+      stopCamera();
+      status.textContent = error.message;
+    }
+  };
+  stop.onclick = () => stopCamera();
+  if (capture) capture.onclick = processFrame;
+}
+
 async function students(detail, query) {
   if (detail) {
-    const {student, history} = await api("/students/" + detail);
+    const {student, history, camera_enabled, face_enrolled} = await api("/students/" + detail);
     return {
       html: heading(student.name, student.id_code) +
         card("Student profile", `<form id="student-edit" class="inline">${input("Name","name","text",student.name)}
         ${input("Student ID","id_code","text",student.id_code)}${input("Email","email","email",student.email,false)}
         ${select("Status","active",[["1","Active"],["0","Inactive"]],student.active)}${button("Save changes")}</form>`) +
+        (camera_enabled && student.active || face_enrolled ? card("Face enrollment", `
+        <p>${face_enrolled ? "This student has an enrolled face template." : "This student has no face template."}</p>
+        ${camera_enabled && student.active ? `<p>Confirm consent before capturing a face. Students can also check in with the teacher.</p>
+        <label class="consent"><input type="checkbox" id="face-consent"> The student agreed to face check-in.</label>
+        ${cameraControls("Capture and enroll")}` : ""}
+        ${face_enrolled ? '<div><button id="face-remove" type="button">Remove face template</button></div>' : ""}`) : "") +
         card("Attendance history", table(["Date","Class","Status"], history.map(row => [e(row.day), e(row.class_name), pill(row.status)]))) +
         `<div class="actions">${link("Back to students","#students")}${link("Student report", "/api/reports/csv?student_id=" + student.id)}</div>`,
-      bind() { bindForm("#student-edit", async form => {
+      bind() {
+        bindCamera(async frame => {
+          if (!$("#face-consent").checked) throw new Error("Confirm the student's consent before enrolling.");
+          await api("/students/" + detail + "/face", "POST", {frame,consent:true});
+          toast("Face template saved."); render();
+        });
+        $("#face-remove")?.addEventListener("click", async () => {
+          try { await api("/students/" + detail + "/face", "DELETE"); toast("Face template removed."); render(); }
+          catch (error) { toast(error.message); }
+        });
+        bindForm("#student-edit", async form => {
         const values = data(form);
         await api("/students/" + detail, "PATCH", {...values, active: values.active === "1"});
         toast("Student updated."); render();
@@ -240,18 +354,19 @@ async function attendance(detail) {
     const {items} = await api("/sessions");
     return {html:heading("Attendance","Select a session to review its roster.") + card("Available sessions",sessionTable(items))};
   }
-  const {session,records,audit} = await api("/sessions/" + detail);
+  const {session,records,audit,camera_enabled} = await api("/sessions/" + detail);
   const transitions = {draft:["active","Start attendance"],active:["completed","Complete collection"],completed:["finalized","Finalize attendance"]};
   const transition = transitions[session.state];
   const displayRows = rows => table(["Select","Student","ID","Status","Method","Reviewed by","Updated (UTC)"],
     rows.map(row => [`<input type="checkbox" name="id" value="${row.student_id}" aria-label="Select ${e(row.name)}">`,
     e(row.name),e(row.id_code),pill(row.status),e(row.method || "—"),e(row.reviewer || "—"),e(row.updated || "—")]));
-  const count = records.filter(row => row.status === statuses[0]).length;
+  const pendingCount = () => records.filter(row => row.status === statuses[0]).length;
   return {
     html: heading(session.class_name,`${session.module} · ${session.day} · ${session.start}–${session.end} · ${session.teacher}`) +
-      card("Session status",`<div class="actions">${pill(session.state)}<p>${records.length} students · ${count} pending review</p>
+      card("Session status",`<div class="actions">${pill(session.state)}<p id="attendance-count">${records.length} students · ${pendingCount()} pending review</p>
       ${transition ? `<button id="transition" class="primary">${transition[1]}</button>` : link("Export attendance", "/api/reports/csv?session_id=" + detail)}
-      </div><p>Record attendance manually. Each student starts pending review.</p>`) +
+      </div><p>Each student starts pending review. The teacher can edit any record.</p>`) +
+      (camera_enabled && session.state === "active" ? card("Camera check-in", `<p>Students with an enrolled face template can check in one at a time.</p>${cameraControls()}`) : "") +
       (records.length ? card("Attendance roster",`<div class="actions"><label>Search roster<input type="search" id="roster-search"></label>
       <button id="select-roster" type="button">Select visible</button></div>
       <form id="attendance-form"><div id="roster">${displayRows(records)}</div><div class="actions">
@@ -268,10 +383,27 @@ async function attendance(detail) {
         try { await api("/sessions/" + detail,"PATCH",{state:transition[0]}); toast("Session updated."); render(); }
         catch (error) { toast(error.message); control.disabled = false; }
       });
-      $("#roster-search")?.addEventListener("input",event => {
-        const query = event.target.value.trim().toLowerCase();
+      function showRoster() {
+        const query = $("#roster-search").value.trim().toLowerCase();
+        const checked = new Set(all("#roster input:checked").map(box => box.value));
         $("#roster").innerHTML = displayRows(records.filter(row => `${row.name} ${row.id_code}`.toLowerCase().includes(query)));
-      });
+        all("#roster input").forEach(box => { box.checked = checked.has(box.value); });
+      }
+      $("#roster-search")?.addEventListener("input",showRoster);
+      bindCamera(async (frames, stillRunning) => {
+        const result = await api(`/sessions/${detail}/camera`, "POST", {frames});
+        if (!stillRunning()) return "";
+        if (result.result === "uncertain") return "No confident match. Try again or check in with the teacher.";
+        if (result.result === "reviewed") return result.name + " already has a teacher-reviewed status.";
+        if (result.result === "present") {
+          const row = records.find(item => item.student_id === result.student_id);
+          if (row) Object.assign(row,{status:"Present",method:"Camera check-in",updated:new Date().toISOString().slice(0,19).replace("T"," ")});
+          $("#attendance-count").textContent = `${records.length} students · ${pendingCount()} pending review`;
+          showRoster();
+          return result.name + " checked in.";
+        }
+        return result.name + " is already present.";
+      }, true);
       $("#select-roster")?.addEventListener("click",() => {
         const boxes = all("#roster input");
         const checked = boxes.every(box => box.checked);
@@ -334,6 +466,8 @@ async function settings() {
 const pages = {dashboard,students,classes,sessions,attendance,analytics,reports,settings};
 
 async function render() {
+  stopCamera();
+  stopCamera = () => {};
   const serial = ++generation;
   const [path, query = ""] = location.hash.slice(1).split("?");
   const [requested, detail] = path.split("/");
@@ -381,6 +515,7 @@ $("#logout")?.addEventListener("click",async () => {
 });
 bindForm("#login",async form => { await api("/login","POST",data(form)); location.reload(); },
   message => { $("#login-error").textContent = message; });
+window.addEventListener("pagehide", () => stopCamera());
 if (main) {
   window.addEventListener("hashchange",render);
   window.addEventListener("resize",updateMenu);

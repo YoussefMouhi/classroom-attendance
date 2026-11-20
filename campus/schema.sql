@@ -7,3 +7,7 @@ CREATE TABLE IF NOT EXISTS records(session_id INTEGER REFERENCES sessions,studen
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,session_id INTEGER REFERENCES sessions,student_id INTEGER REFERENCES students,actor INTEGER NOT NULL REFERENCES users,before TEXT,after TEXT NOT NULL,reason TEXT NOT NULL,at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS sessions_class_day ON sessions(class_id,day);
 CREATE INDEX IF NOT EXISTS records_student ON records(student_id);
+CREATE TABLE IF NOT EXISTS face_templates(student_id INTEGER PRIMARY KEY REFERENCES students,
+    vector TEXT NOT NULL, consent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS camera_records(session_id INTEGER, student_id INTEGER,
+    PRIMARY KEY(session_id,student_id), FOREIGN KEY(session_id,student_id) REFERENCES records(session_id,student_id));

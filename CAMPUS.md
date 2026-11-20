@@ -1,6 +1,6 @@
 # Classroom | University Attendance
 
-Classroom extends [Intelligent Face Recognition Attendance System](https://github.com/turhancan97/Intelligent-Face-Recognition-Attendance-System), upstream commit `78993c2e99f2d054198806b41f27381e7d3cc7e7`. The original MIT license and source attribution are included. This release is a manual-attendance demonstration for teachers managing large classes.
+Classroom extends [Intelligent Face Recognition Attendance System](https://github.com/turhancan97/Intelligent-Face-Recognition-Attendance-System), upstream commit `78993c2e99f2d054198806b41f27381e7d3cc7e7`. The original MIT license and source attribution are included. Teachers can record attendance manually or enable the optional FaceNet camera check-in station.
 
 ## Start locally
 
@@ -79,10 +79,24 @@ ATTENDANCE_TEST_PASSWORD='your-test-password' node tests/browser.cjs
 
 Copy `.env.example` to `.env`, set a generated secret, and keep HTTPS enabled behind your TLS reverse proxy. Run `docker compose up --build -d`. The container binds to a loopback host port and persists records in a named volume. Create accounts with `docker compose exec attendance flask --app campus create-user teacher@example.test`. Build and deployment instructions are provided. Docker execution was not verified in the development environment.
 
-Before institutional use, review access, backups, retention, password recovery, and incident response with the university. The application does not expose a biometric enrollment or matching route. Evaluate Law 09-08 and applicable CNDP formalities with the institution before introducing biometric processing. [CNDP guidance on biometric data](https://www.cndp.ma/wp-content/uploads/2025/06/fiche_CNDP_BIO_PC_fr.pdf).
+Before institutional use, review access, backups, retention, password recovery, and incident response with the university. The camera feature is opt-in and stores face templates in the local attendance database. Evaluate Law 09-08 and applicable CNDP formalities with the institution before introducing biometric processing. [CNDP guidance on biometric data](https://www.cndp.ma/wp-content/uploads/2025/06/fiche_CNDP_BIO_PC_fr.pdf).
 
 ## Remaining work
 
-Controlled biometric verification and consent management require university approval, a validated model and data pipeline, and a review interface. Use the manual workflow for demonstrations. The current user model provides isolated teacher workspaces. Shared classes, administrator management, self-service password reset, and translated UI are pending. The local theme preference is stored per browser. SQLite targets a single application host. Benchmark institutional concurrency before using it for live classes.
+Validate the model, thresholds, throughput, and photo-spoofing risk with the university before using camera check-in for official records. Use the manual workflow for students who decline enrollment. The current user model provides isolated teacher workspaces. Shared classes, administrator management, self-service password reset, and translated UI are pending. The local theme preference is stored per browser. SQLite targets a single application host. Benchmark institutional concurrency before using it for live classes.
 
 The distributed archive includes the upstream source, attribution, and non-image documentation. It omits upstream sample portraits, screenshot assets, and the legacy Firebase configuration. The Classroom application and tests do not use those files.
+
+## Laptop camera check-in
+
+On your Mac, use the same Python 3.12 virtual environment as the app. Stop Flask with Ctrl+C, then run:
+
+```bash
+python -m pip install -r requirements-vision.txt
+export ATTENDANCE_CAMERA=1
+flask --app campus run
+```
+
+Use localhost and allow the site to access your camera. FaceNet downloads its pretrained weights on first use. In **Students**, open a consenting student's profile, tick the consent checkbox, start the camera and select **Capture and enroll**. In an active attendance session, select **Start camera** under **Camera check-in** and let enrolled students face the laptop one at a time. A match across two frames marks the student **Present** and updates the roster and pending count. The teacher can still review or correct the records.
+
+Camera check-in compares FaceNet embeddings with those of consenting students on the session roster, using OpenCV face detection and cosine distance. It leaves uncertain and missing matches pending. The two-frame check does not establish liveness, and this is intended for a teacher-supervised station. Browser frames are processed in memory. Protect the SQLite file and any backups, which contain the face templates. Templates can be removed from student profiles. Use manual check-in for anyone who declines or cannot be matched. The optional vision packages are for the local setup above. The documented Docker image contains the manual workflow.
