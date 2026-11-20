@@ -236,7 +236,7 @@ function bindCamera(scan, locate) {
     const height = Math.round(video.clientHeight);
     faceBox.width = width;
     faceBox.height = height;
-    if (!box || !width || !height || !video.videoWidth || !video.videoHeight) return;
+    if (!result || !box || !width || !height || !video.videoWidth || !video.videoHeight) return;
 
     const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
     const imageWidth = scale * video.videoWidth;
@@ -247,7 +247,7 @@ function bindCamera(scan, locate) {
     const top = Math.max(0, Math.min(imageHeight - side, (y + faceHeight / 2) * imageHeight - side / 2));
 
     const context = faceBox.getContext("2d");
-    context.strokeStyle = {present:"#30e588", recorded:"#ffd84a", reviewed:"#ffd84a", uncertain:"#ff5059"}[result] || "#fff";
+    context.strokeStyle = {present:"#30e588", recorded:"#30e588", reviewed:"#30e588", uncertain:"#ff5059"}[result];
     context.lineWidth = 4;
     context.shadowColor = "#000";
     context.shadowBlur = 3;

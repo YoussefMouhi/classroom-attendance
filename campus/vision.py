@@ -3,6 +3,7 @@
 import base64
 import binascii
 import math
+from functools import lru_cache
 from threading import Lock
 
 
@@ -57,12 +58,30 @@ def locate_face(data):
     return [x / width, y / height, face_width / width, face_height / height]
 
 
-def face_sample(data):
+@lru_cache(maxsize=1)
+def facenet_inference():
+    import tensorflow as tf
     from deepface import DeepFace
+
+    facenet = DeepFace.build_model("Facenet")
+    height, width = facenet.input_shape
+
+    @tf.function(input_signature=[tf.TensorSpec((1, height, width, 3), tf.float32)])
+    def infer(image):
+        return facenet.model(image, training=False)
+
+    return infer, (height, width)
+
+
+def face_sample(data):
+    import numpy as np
+    from deepface.modules import detection, preprocessing
 
     frame = decode_frame(data)
     try:
-        faces = DeepFace.represent(frame, model_name="Facenet", detector_backend="opencv", align=True)
+        faces = detection.extract_faces(
+            img_path=frame, detector_backend="opencv", enforce_detection=True, align=True,
+        )
     except ValueError as exc:
         raise FrameError("Position one face clearly in front of the camera.") from exc
     if len(faces) != 1:
@@ -70,9 +89,14 @@ def face_sample(data):
     area = faces[0]["facial_area"]
     if min(area["w"], area["h"]) < 80:
         raise FrameError("Move closer to the camera.")
+    infer, (input_height, input_width) = facenet_inference()
+    # Preserve DeepFace FaceNet's BGR conversion, resize, and base normalization.
+    image = preprocessing.resize_image(faces[0]["face"][:, :, ::-1], (input_width, input_height))
+    image = preprocessing.normalize_input(image, normalization="base")
+    vector = infer(np.asarray(image, dtype=np.float32)).numpy()[0].tolist()
     height, width = frame.shape[:2]
     box = [area["x"] / width, area["y"] / height, area["w"] / width, area["h"] / height]
-    return faces[0]["embedding"], box
+    return vector, box
 
 
 def normalized(vector):
