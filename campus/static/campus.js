@@ -167,7 +167,7 @@ function bindCamera(scan, locate) {
   const canvas = document.createElement("canvas");
   let cameraStream;
   let running = false;
-  let timer;
+  let cancelPendingFrame;
   let matchTimer;
   let trackingTimer;
   let trackedBox;
@@ -253,10 +253,39 @@ function bindCamera(scan, locate) {
     if (video.readyState < 2) throw new Error("Wait for the camera preview.");
     return encodeFaceFrame(video, video.videoWidth, video.videoHeight, canvas);
   };
+  function nextCameraFrame() {
+    return new Promise(resolve => {
+      const finish = ready => {
+        cancelPendingFrame = undefined;
+        resolve(ready);
+      };
+      if (typeof video.requestVideoFrameCallback === "function" &&
+          typeof video.cancelVideoFrameCallback === "function") {
+        const callback = video.requestVideoFrameCallback(() => finish(true));
+        cancelPendingFrame = () => {
+          video.cancelVideoFrameCallback(callback);
+          finish(false);
+        };
+        return;
+      }
+      const currentTime = video.currentTime;
+      let callback;
+      const waitForChange = () => {
+        if (video.readyState >= 2 && video.currentTime !== currentTime) finish(true);
+        else callback = requestAnimationFrame(waitForChange);
+      };
+      callback = requestAnimationFrame(waitForChange);
+      cancelPendingFrame = () => {
+        cancelAnimationFrame(callback);
+        finish(false);
+      };
+    });
+  }
+
   stopCamera = () => {
     tick++;
     running = false;
-    clearTimeout(timer);
+    cancelPendingFrame?.();
     clearTimeout(matchTimer);
     clearTimeout(trackingTimer);
     trackedBox = recognitionColor = undefined;
@@ -280,9 +309,10 @@ function bindCamera(scan, locate) {
       const first = snapshot();
       const frames = continuous ? [first] : [];
       if (continuous) {
-        await new Promise(resolve => setTimeout(resolve, 180));
-        if (!running || expected !== tick) return;
-        frames.push(snapshot());
+        if (!await nextCameraFrame() || !running || expected !== tick) return;
+        const second = snapshot();
+        if (first === second) return;
+        frames.push(second);
       }
       const message = await scan(continuous ? frames : first, () => running && expected === tick, showMatch, setRecognitionBox);
       if (running && expected === tick) status.textContent = message;
@@ -296,7 +326,11 @@ function bindCamera(scan, locate) {
     } finally {
       if (running && expected === tick) {
         if (capture) capture.disabled = false;
-        if (keepGoing) timer = setTimeout(processFrame, 250);
+        if (keepGoing) {
+          nextCameraFrame().then(ready => {
+            if (ready && running && expected === tick) processFrame();
+          });
+        }
       }
     }
   };
@@ -318,7 +352,7 @@ function bindCamera(scan, locate) {
       if (capture) capture.disabled = false;
       if (continuous) {
         trackFace(expected);
-        timer = setTimeout(processFrame, 0);
+        processFrame();
       }
     } catch (error) {
       if (expected !== tick) return;
