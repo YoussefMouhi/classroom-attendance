@@ -138,7 +138,13 @@ function cameraControls(scanLabel) {
   return `<div class="actions"><button id="camera-start" type="button" class="primary">Start camera</button>
     <button id="camera-stop" type="button" disabled>Stop camera</button>
     ${scanLabel ? `<button id="camera-capture" type="button" disabled>${scanLabel}</button>` : ""}</div>
-    <video id="camera-preview" class="camera-preview" autoplay playsinline muted hidden></video>
+    <div class="camera-view">
+      <video id="camera-preview" class="camera-preview" autoplay playsinline muted hidden></video>
+      ${scanLabel ? "" : `<div id="camera-match" class="camera-match" hidden aria-hidden="true">
+        <span class="camera-match-icon">✓</span>
+        <span><strong id="camera-match-name"></strong><span id="camera-match-label"></span></span>
+      </div>`}
+    </div>
     <p id="camera-message" role="status">Camera is off.</p>`;
 }
 
@@ -161,6 +167,22 @@ function bindCamera(scan, continuous = false) {
   let cameraStream;
   let running = false;
   let timer;
+  let matchTimer;
+  const matchBanner = $("#camera-match");
+  const shownStudents = new Set();
+  function showMatch(studentId, name, newlyPresent) {
+    if (!matchBanner || (!newlyPresent && shownStudents.has(studentId))) return;
+    shownStudents.add(studentId);
+    $("#camera-match-name").textContent = name;
+    $("#camera-match-label").textContent = newlyPresent ? "Attendance recorded" : "Already present";
+    clearTimeout(matchTimer);
+    matchBanner.hidden = false;
+    matchBanner.classList.remove("camera-match-enter");
+    // Restart the entrance animation when another student checks in.
+    void matchBanner.offsetWidth;
+    matchBanner.classList.add("camera-match-enter");
+    matchTimer = setTimeout(() => { matchBanner.hidden = true; }, 4200);
+  }
   let tick = 0;
   const snapshot = () => {
     if (video.readyState < 2) throw new Error("Wait for the camera preview.");
@@ -170,6 +192,9 @@ function bindCamera(scan, continuous = false) {
     tick++;
     running = false;
     clearTimeout(timer);
+    clearTimeout(matchTimer);
+    shownStudents.clear();
+    if (matchBanner) matchBanner.hidden = true;
     cameraStream?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
     video.hidden = true;
@@ -191,7 +216,7 @@ function bindCamera(scan, continuous = false) {
         if (!running || expected !== tick) return;
         frames.push(snapshot());
       }
-      const message = await scan(continuous ? frames : first, () => running && expected === tick);
+      const message = await scan(continuous ? frames : first, () => running && expected === tick, showMatch);
       if (running && expected === tick) status.textContent = message;
     } catch (error) {
       if (expected !== tick) return;
@@ -414,11 +439,12 @@ async function attendance(detail) {
         all("#roster input").forEach(box => { box.checked = checked.has(box.value); });
       }
       $("#roster-search")?.addEventListener("input",showRoster);
-      bindCamera(async (frames, stillRunning) => {
+      bindCamera(async (frames, stillRunning, showMatch) => {
         const result = await api(`/sessions/${detail}/camera`, "POST", {frames});
         if (!stillRunning()) return "";
         if (result.result === "uncertain") return "No confident match. Try again or check in with the teacher.";
         if (result.result === "reviewed") return result.name + " already has a teacher-reviewed status.";
+        showMatch(result.student_id, result.name, result.result === "present");
         if (result.result === "present") {
           const row = records.find(item => item.student_id === result.student_id);
           if (row) Object.assign(row,{status:"Present",method:"Camera check-in",updated:new Date().toISOString().slice(0,19).replace("T"," ")});

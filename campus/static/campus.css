@@ -6,3 +6,40 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 .camera-preview { width: min(100%, 32rem); max-height: 22rem; background: #15231e; border-radius: 12px; object-fit: contain; }
 .consent { display: flex; align-items: center; gap: .5rem; }
+
+.camera-view { position: relative; width: min(100%, 32rem); }
+.camera-view:has(video[hidden]) { display: none; }
+.camera-view .camera-preview { width: 100%; display: block; }
+.camera-match {
+  position: absolute;
+  inset: auto .75rem .75rem;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem 1rem;
+  border-radius: 10px;
+  background: #103d30;
+  color: #fff;
+  box-shadow: 0 4px 20px #0005;
+  pointer-events: none;
+}
+.camera-match[hidden] { display: none; }
+.camera-match strong { display: block; font-size: 1.2rem; overflow-wrap: anywhere; }
+.camera-match-icon {
+  display: grid;
+  flex: 0 0 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 50%;
+  background: #b9f3cd;
+  color: #103d30;
+  font-weight: 700;
+}
+.camera-match-enter { animation: camera-match-enter 220ms ease-out; }
+@keyframes camera-match-enter {
+  from { opacity: 0; transform: translateY(.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .camera-match-enter { animation: none; }
+}
