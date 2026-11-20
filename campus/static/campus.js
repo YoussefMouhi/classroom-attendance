@@ -539,18 +539,37 @@ async function attendance(detail) {
   const displayRows = rows => table(["Select","Student","ID","Status","Method","Reviewed by","Updated (UTC)"],
     rows.map(row => [`<input type="checkbox" name="id" value="${row.student_id}" aria-label="Select ${e(row.name)}">`,
     e(row.name),e(row.id_code),pill(row.status),e(row.method || "—"),e(row.reviewer || "—"),e(row.updated || "—")]));
-  const pendingCount = () => records.filter(row => row.status === statuses[0]).length;
+  const pendingCount = () => records.filter(row => row.status === "Pending review").length;
+  const presentCount = () => records.filter(row => row.status === "Present" || row.status === "Late").length;
+  const cameraActive = camera_enabled && session.state === "active";
   return {
     html: heading(session.class_name,`${session.module} · ${session.day} · ${session.start}–${session.end} · ${session.teacher}`) +
-      card("Session status",`<div class="actions">${pill(session.state)}<p id="attendance-count">${records.length} students · ${pendingCount()} pending review</p>
-      ${transition ? `<button id="transition" class="primary">${transition[1]}</button>` : link("Export attendance", "/api/reports/csv?session_id=" + detail)}
-      </div><p>Each student starts pending review. The teacher can edit any record.</p>`) +
-      (camera_enabled && session.state === "active" ? card("Camera check-in", `<p>Students with an enrolled face template can check in one at a time.</p>${cameraControls()}`) : "") +
-      (records.length ? card("Attendance roster",`<div class="actions"><label>Search roster<input type="search" id="roster-search"></label>
+      `<div class="attendance-overview ${cameraActive ? "with-camera" : ""}">
+        <section class="card attendance-summary">
+          <div class="attendance-section-title"><h2>Session status</h2>${pill(session.state)}</div>
+          <div class="attendance-totals">
+            <div><strong>${records.length}</strong><span>On roster</span></div>
+            <div><strong id="present-total">${presentCount()}</strong><span>Present or late</span></div>
+            <div><strong id="pending-total">${pendingCount()}</strong><span>Pending review</span></div>
+          </div>
+          <div class="actions">
+            ${transition ? `<button id="transition" class="primary">${transition[1]}</button>` : link("Export attendance", "/api/reports/csv?session_id=" + detail)}
+            ${records.length ? '<a class="button" id="review-pending" href="#attendance-roster">Review pending</a>' : ""}
+          </div>
+        </section>
+        ${cameraActive ? `<section class="card attendance-camera">
+          <h2>Camera check-in</h2>
+          <p>One student at a time. Look straight at the camera until check-in is confirmed.</p>
+          ${cameraControls()}
+        </section>` : ""}
+      </div>` +
+      (records.length ? `<section class="card" id="attendance-roster"><h2>Attendance roster</h2>
+      <div class="actions roster-tools"><label>Search roster<input type="search" id="roster-search" placeholder="Name or student ID"></label>
+      <label class="consent"><input type="checkbox" id="pending-only"> Pending only</label>
       <button id="select-roster" type="button">Select visible</button></div>
       <form id="attendance-form"><div id="roster">${displayRows(records)}</div><div class="actions">
       ${select("Status","status",(session.state === "finalized" ? statuses.slice(1) : statuses).map(status => [status,status]),"Present")}
-      ${input("Correction reason","reason","text","",session.state === "finalized")}${button("Save selected")}</div></form>`) : "") +
+      ${input("Correction reason","reason","text","",session.state === "finalized")}${button("Save selected")}</div></form></section>` : "") +
       card("Audit history",table(["When (UTC)","Teacher","Student","Previous","New","Reason"],audit.map(row => [
         e(row.at),e(row.actor_name),e(records.find(student => student.student_id === row.student_id)?.name || "—"),
         e(row.before),e(row.after),e(row.reason),
@@ -565,10 +584,22 @@ async function attendance(detail) {
       function showRoster() {
         const query = $("#roster-search").value.trim().toLowerCase();
         const checked = new Set(all("#roster input:checked").map(box => box.value));
-        $("#roster").innerHTML = displayRows(records.filter(row => `${row.name} ${row.id_code}`.toLowerCase().includes(query)));
+        const pendingOnly = $("#pending-only").checked;
+        const visible = records.filter(row => (!pendingOnly || row.status === "Pending review") &&
+          `${row.name} ${row.id_code}`.toLowerCase().includes(query));
+        $("#roster").innerHTML = visible.length ? displayRows(visible) :
+          '<p class="empty">No students match the current filters.</p>';
         all("#roster input").forEach(box => { box.checked = checked.has(box.value); });
       }
       $("#roster-search")?.addEventListener("input",showRoster);
+      $("#pending-only")?.addEventListener("change",showRoster);
+      $("#review-pending")?.addEventListener("click", event => {
+        event.preventDefault();
+        $("#pending-only").checked = true;
+        $("#roster-search").value = "";
+        showRoster();
+        $("#roster-search").focus();
+      });
       bindCamera(async (frames, stillRunning, showMatch, setRecognitionBox) => {
         const result = await api(`/sessions/${detail}/camera`, "POST", {frames});
         if (!stillRunning()) return "";
@@ -579,7 +610,8 @@ async function attendance(detail) {
         if (result.result === "present") {
           const row = records.find(item => item.student_id === result.student_id);
           if (row) Object.assign(row,{status:"Present",method:"Camera check-in",updated:new Date().toISOString().slice(0,19).replace("T"," ")});
-          $("#attendance-count").textContent = `${records.length} students · ${pendingCount()} pending review`;
+          $("#present-total").textContent = presentCount();
+          $("#pending-total").textContent = pendingCount();
           showRoster();
           return result.name + " checked in.";
         }
