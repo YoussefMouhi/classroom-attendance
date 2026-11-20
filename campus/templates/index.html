@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='campus.css') }}">
 <script defer src="{{ url_for('static', filename='campus.js') }}"></script>
 </head>
-<body data-user="{{ user.name if user else '' }}">
+<body data-user="{{ user.name if user else '' }}" data-microsoft-ready="{{ 1 if microsoft_ready else 0 }}">
 {% if user %}
 <div class="shell">
 <aside id="navigation">
@@ -19,6 +19,7 @@
 </aside>
 <div class="workspace">
 <header class="top"><button id="menu" aria-label="Toggle navigation" aria-controls="navigation" aria-expanded="true">☰</button><span>Teaching workspace</span><div class="top-right"><button id="theme" aria-label="Toggle color theme">◐</button><a href="#settings">{{ user.name }}</a></div></header>
+{% for message in get_flashed_messages() %}<p class="account-notice" role="status">{{ message }}</p>{% endfor %}
 <main id="main" tabindex="-1"></main>
 </div>
 </div>
@@ -38,6 +39,7 @@
         <h1 id="signin-heading">Sign in to Classroom</h1>
         <p>Use your university attendance account.</p>
       </div>
+      <div class="signin-providers">
       <a class="signin-google" href="{{ url_for('google_start') }}">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2.1H12v4h5.5a4.7 4.7 0 0 1-2 3.1v2.6h3.3c1.9-1.8 3-4.4 3-7.6Z"/>
@@ -46,6 +48,16 @@
           <path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A9.8 9.8 0 0 0 12 2a10 10 0 0 0-9 5.5l3.4 2.7A6 6 0 0 1 12 6Z"/>
         </svg> Continue with Google
       </a>
+      <a class="signin-google" href="{{ url_for('microsoft_start') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#f25022" d="M2 2h9v9H2z"/><path fill="#7fba00" d="M13 2h9v9h-9z"/>
+          <path fill="#00a4ef" d="M2 13h9v9H2z"/><path fill="#ffb900" d="M13 13h9v9h-9z"/>
+        </svg> Continue with Outlook
+      </a>
+      </div>
+      {% if not google_ready or not microsoft_ready %}
+      <p class="signin-provider-note">Administrator setup required for {{ "Google and Outlook" if not google_ready and not microsoft_ready else ("Google" if not google_ready else "Outlook") }}.</p>
+      {% endif %}
       <div class="signin-divider">or sign in with email</div>
       <div class="signin-field">
         <label for="signin-email">Email address</label>

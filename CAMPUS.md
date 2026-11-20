@@ -106,3 +106,16 @@ Camera check-in compares FaceNet embeddings with those of consenting students on
 To enable **Continue with Google**, create a Google OAuth client of type **Web application** and register the exact redirect URI `http://127.0.0.1:5001/auth/google/callback` for the local demo. For another deployment, set `GOOGLE_REDIRECT_URI` and register that same URL with Google. [Google OAuth setup](https://developers.google.com/identity/protocols/oauth2/web-server).
 
 Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server environment and restart Flask. Keep the secret outside source control. An administrator must provision a Classroom account with the same verified Gmail or Google Workspace address before the user can sign in. On first successful sign-in, Classroom links that account to the Google subject identifier.
+
+### Local OAuth configuration
+
+Install the updated campus requirements, copy `.env.example` to `.env` if you do not already have one, then fill in the credentials for each provider you want enabled. Flask loads this local file automatically. Environment variables already exported in your shell take precedence. The local `.env` file is ignored by Git.
+
+| Provider | App registration | Local Web redirect URI |
+| --- | --- | --- |
+| Google | Google Cloud OAuth client of type Web application | `http://127.0.0.1:5001/auth/google/callback` |
+| Outlook | Microsoft Entra app registration with personal Microsoft accounts enabled | `http://127.0.0.1:5001/auth/microsoft/callback` |
+
+Microsoft Entra requires an application manifest entry for an HTTP redirect using the literal `127.0.0.1`. Alternatively, register `http://localhost:5001/auth/microsoft/callback` as a Web redirect and set `MICROSOFT_REDIRECT_URI` to the same URL. Start and finish sign-in on the same hostname so the browser can send the session cookie. If you use `localhost` for both providers, register the Google callback with `localhost` as well and set `GOOGLE_REDIRECT_URI` accordingly. [Microsoft redirect URI guidance](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url).
+
+Use the Microsoft client secret **Value** as `MICROSOFT_CLIENT_SECRET`. Leave `MICROSOFT_TENANT_ID` blank for personal accounts, or use your university tenant UUID for an app restricted to that tenant. Sign in with your existing Classroom account first and use **Settings → Connected sign-in → Connect Microsoft**. Future Outlook sign-ins use the linked Microsoft identity.

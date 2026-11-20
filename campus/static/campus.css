@@ -447,3 +447,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   .signin-submit:hover:enabled { transform: none; }
 }
+
+.signin-providers { display: grid; gap: .6rem; }
+.signin-provider-note { font-size: .8rem; color: var(--muted); }
+.account-notice {
+  margin: 1rem clamp(1rem, 4vw, 2.1rem) 0;
+  padding: .65rem .9rem;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--accent);
+}

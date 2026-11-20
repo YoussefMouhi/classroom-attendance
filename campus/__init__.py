@@ -10,6 +10,7 @@ from time import time as unix_time
 from datetime import date, time
 from functools import wraps
 from pathlib import Path
+from uuid import UUID
 
 import click
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
@@ -30,7 +31,11 @@ def create_app(config=None):
         CAMERA_CHECK_IN=os.getenv("ATTENDANCE_CAMERA", "0") == "1",
         GOOGLE_CLIENT_ID=os.getenv("GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET=os.getenv("GOOGLE_CLIENT_SECRET"),
-        GOOGLE_REDIRECT_URI=os.getenv("GOOGLE_REDIRECT_URI", "http://127.0.0.1:5001/auth/google/callback"),
+        GOOGLE_REDIRECT_URI=os.getenv("GOOGLE_REDIRECT_URI") or "http://127.0.0.1:5001/auth/google/callback",
+        MICROSOFT_CLIENT_ID=os.getenv("MICROSOFT_CLIENT_ID"),
+        MICROSOFT_CLIENT_SECRET=os.getenv("MICROSOFT_CLIENT_SECRET"),
+        MICROSOFT_REDIRECT_URI=os.getenv("MICROSOFT_REDIRECT_URI") or "http://127.0.0.1:5001/auth/microsoft/callback",
+        MICROSOFT_TENANT_ID=os.getenv("MICROSOFT_TENANT_ID") or "9188040d-6c67-4c5b-b112-36a304b66dad",
     )
     app.config.update(config or {})
     if not app.secret_key or len(app.secret_key) < 32:
@@ -130,20 +135,42 @@ def create_app(config=None):
     @app.get("/")
     def home():
         session.setdefault("csrf", secrets.token_urlsafe())
-        return render_template("index.html", user=g.user, csrf=session["csrf"], pages=PAGES)
+        return render_template(
+            "index.html", user=g.user, csrf=session["csrf"], pages=PAGES,
+            google_ready=google is not None, microsoft_ready=microsoft is not None,
+        )
 
-    google = None
-    if app.config["GOOGLE_CLIENT_ID"] and app.config["GOOGLE_CLIENT_SECRET"]:
+    google = microsoft = None
+    google_configured = app.config["GOOGLE_CLIENT_ID"] and app.config["GOOGLE_CLIENT_SECRET"]
+    microsoft_configured = app.config["MICROSOFT_CLIENT_ID"] and app.config["MICROSOFT_CLIENT_SECRET"]
+    if google_configured or microsoft_configured:
         from authlib.integrations.flask_client import OAuth, OAuthError
         from joserfc.errors import JoseError
         from requests import RequestException
 
-        google = OAuth(app).register(
+        oauth = OAuth(app)
+
+    if google_configured:
+        google = oauth.register(
             "google",
             client_id=app.config["GOOGLE_CLIENT_ID"],
             client_secret=app.config["GOOGLE_CLIENT_SECRET"],
             server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
             client_kwargs={"scope": "openid email", "code_challenge_method": "S256", "timeout": 10},
+        )
+
+    if microsoft_configured:
+        try:
+            tenant = UUID(app.config["MICROSOFT_TENANT_ID"])
+        except ValueError as error:
+            raise RuntimeError("Set MICROSOFT_TENANT_ID to a Microsoft tenant UUID.") from error
+        issuer = f"https://login.microsoftonline.com/{tenant}/v2.0"
+        microsoft = oauth.register(
+            "microsoft",
+            client_id=app.config["MICROSOFT_CLIENT_ID"],
+            client_secret=app.config["MICROSOFT_CLIENT_SECRET"],
+            server_metadata_url=issuer + "/.well-known/openid-configuration",
+            client_kwargs={"scope": "openid profile", "code_challenge_method": "S256", "timeout": 10},
         )
 
     @app.get("/auth/google")
@@ -192,6 +219,82 @@ def create_app(config=None):
         session.clear()
         session.update(uid=user["id"], csrf=secrets.token_urlsafe())
         return redirect(url_for("home"))
+
+    @app.get("/auth/microsoft")
+    def microsoft_start():
+        if g.user:
+            return redirect(url_for("home", _anchor="settings"))
+        if microsoft is None:
+            flash("Microsoft sign-in needs administrator setup. Sign in with email and password for now.")
+            return redirect(url_for("home"))
+        try:
+            return microsoft.authorize_redirect(app.config["MICROSOFT_REDIRECT_URI"])
+        except (OAuthError, RequestException):
+            flash("Microsoft sign-in could not start. Try again or use email and password.")
+            return redirect(url_for("home"))
+
+    @app.post("/api/auth/microsoft/connect")
+    @require_user
+    def microsoft_connect():
+        if microsoft is None:
+            return jsonify(error="Microsoft sign-in needs administrator setup."), 503
+        state = secrets.token_urlsafe()
+        try:
+            authorization = microsoft.authorize_redirect(
+                app.config["MICROSOFT_REDIRECT_URI"], state=state, prompt="select_account",
+            )
+        except (OAuthError, RequestException):
+            return jsonify(error="Microsoft account linking could not start. Try again."), 503
+        session["microsoft_link"] = {"state": state, "uid": g.user["id"]}
+        return jsonify(url=authorization.location)
+
+    @app.get("/auth/microsoft/callback")
+    def microsoft_callback():
+        if microsoft is None:
+            return redirect(url_for("home"))
+        link = session.get("microsoft_link", {})
+        linking = bool(link and hmac.compare_digest(link["state"], request.args.get("state", "")))
+        destination = url_for("home", _anchor="settings" if linking else None)
+        if linking:
+            session.pop("microsoft_link", None)
+            if not g.user or g.user["id"] != link["uid"]:
+                flash("Sign in to Classroom before linking Microsoft.")
+                return redirect(url_for("home"))
+        elif g.user:
+            return redirect(url_for("home", _anchor="settings"))
+        try:
+            claims = microsoft.authorize_access_token().get("userinfo") or {}
+        except (OAuthError, JoseError, RequestException):
+            flash("Microsoft sign-in could not be completed. Try again or use email and password.")
+            return redirect(destination)
+        subject = claims.get("sub")
+        if not subject or claims.get("iss") != issuer:
+            flash("Microsoft could not verify this account.")
+            return redirect(destination)
+        account = db().execute(
+            "SELECT user_id FROM microsoft_accounts WHERE issuer=? AND subject=?", (issuer, subject),
+        ).fetchone()
+        if linking:
+            try:
+                with db():
+                    db().execute(
+                        "INSERT INTO microsoft_accounts VALUES(?,?,?) ON CONFLICT(user_id) DO NOTHING",
+                        (g.user["id"], issuer, subject),
+                    )
+                    linked = db().execute(
+                        "SELECT 1 FROM microsoft_accounts WHERE user_id=? AND issuer=? AND subject=?",
+                        (g.user["id"], issuer, subject),
+                    ).fetchone()
+            except sqlite3.IntegrityError:
+                linked = None
+            flash("Microsoft account connected." if linked else "This Microsoft account could not be linked.")
+            return redirect(destination)
+        if not account:
+            flash("Sign in with email and password first, then connect Microsoft in Settings.")
+            return redirect(destination)
+        session.clear()
+        session.update(uid=account["user_id"], csrf=secrets.token_urlsafe())
+        return redirect(destination)
 
     @app.post("/api/login")
     def login():

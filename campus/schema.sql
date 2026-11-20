@@ -20,3 +20,10 @@ CREATE TABLE IF NOT EXISTS google_accounts (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     subject TEXT NOT NULL UNIQUE
 );
+
+CREATE TABLE IF NOT EXISTS microsoft_accounts (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    UNIQUE(issuer, subject)
+);
