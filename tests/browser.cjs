@@ -44,8 +44,9 @@ const assert = require("node:assert/strict");
     await page.getByRole("link", { name: "Analytics" }).click();
     await page.getByRole("heading", { name: "Analytics" }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-    await page.getByRole("button", { name: "Toggle color theme" }).click();
     assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await page.getByRole("button", { name: "Toggle color theme" }).click();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     assert.deepEqual(errors, []);
     process.stdout.write("Chromium passed desktop login and 170-student attendance, CSV download, and mobile navigation/theme.\n");
   } finally {

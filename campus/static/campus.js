@@ -712,7 +712,7 @@ function updateMenu() {
   $("#menu")?.setAttribute("aria-expanded",String(mobile ? shell.classList.contains("drawer") : !shell.classList.contains("collapsed")));
 }
 
-document.documentElement.dataset.theme = localStorage.getItem("campus-theme") || "light";
+document.documentElement.dataset.theme = localStorage.getItem("campus-theme") || "dark";
 $("#theme")?.addEventListener("click", () => {
   const root = document.documentElement;
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
