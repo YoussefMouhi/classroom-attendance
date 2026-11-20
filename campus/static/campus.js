@@ -121,13 +121,15 @@ function bindDashboardReveal() {
   const root = $(".dashboard-reveal");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const pencil = `<svg class="dashboard-pencil" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path class="draft-guides" pathLength="100" d="M0 10 H100 M0 23 H100 M0 80 H100 M10 0 V100 M33 0 V100 M66 0 V100 M90 0 V100 M4 5 H11 M7 2 V8 M89 95 H96 M93 92 V98" />
     <path pathLength="100" d="M5 0.7 L43 1.1 94 0.8 Q99 1 99.2 5 L98.6 54 99.1 94 Q99 99 94 99 L51 98.6 6 99.1 Q1 99 1 94 L1.3 55 0.9 6 Q1 1 5 0.7 Z" />
   </svg>`;
   all(".metric, .card", root).forEach(card => card.insertAdjacentHTML("afterbegin", pencil));
   const values = all(".metric-value", root).flatMap(node => {
     const exact = node.textContent;
     if (!/^\d+%?$/.test(exact)) return [];
-    return [{node, exact, number: parseInt(exact, 10), suffix: exact.endsWith("%") ? "%" : ""}];
+    const delay = parseFloat(getComputedStyle(node.closest(".metric")).getPropertyValue("--reveal-at"));
+    return [{node, exact, delay, number: parseInt(exact, 10), suffix: exact.endsWith("%") ? "%" : ""}];
   });
 
   let frame;
@@ -143,11 +145,13 @@ function bindDashboardReveal() {
     values.forEach(({node, suffix}) => { node.textContent = "0" + suffix; });
     function animate(now) {
       if (!root.isConnected) return;
-      const progress = reducedMotion.matches ? 1 : Math.min(1, (now - start) / 850);
-      for (const {node, exact, number, suffix} of values) {
+      for (const {node, exact, delay, number, suffix} of values) {
+        const progress = reducedMotion.matches ? 1 : Math.max(0, Math.min(1, (now - start - delay) / 620));
         node.textContent = progress === 1 ? exact : Math.round(number * (1 - (1 - progress) ** 3)) + suffix;
       }
-      if (progress < 1) frame = requestAnimationFrame(animate);
+      if (!reducedMotion.matches && now - start < Math.max(0, ...values.map(value => value.delay + 620))) {
+        frame = requestAnimationFrame(animate);
+      }
     }
     frame = requestAnimationFrame(animate);
   }

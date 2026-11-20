@@ -216,31 +216,60 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .dashboard-pencil path {
   fill: none;
   stroke: var(--focus);
-  stroke-width: 1.35;
+  stroke-width: 1.25;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-dasharray: 100;
   vector-effect: non-scaling-stroke;
 }
+.dashboard-pencil .draft-guides { opacity: .34; stroke-width: .75; }
 .dashboard-replay { display: flex; justify-content: end; }
 .dashboard-replay button { color: var(--accent); }
-.is-sketching .heading { animation: classroom-heading .44s ease-out both; }
-.is-sketching :is(.metric, .card) { animation: classroom-fill .64s .12s ease-out both; }
-.is-sketching .split .card { animation-delay: .24s; }
-.is-sketching > .card { animation-delay: .36s; }
-.is-sketching .dashboard-pencil { animation: classroom-pencil-fade .78s ease both; }
-.is-sketching .dashboard-pencil path { animation: classroom-pencil-line .54s cubic-bezier(.28,.68,.3,1) both; }
-.is-sketching .trend meter { animation: classroom-meter .62s .22s ease-out both; }
-@keyframes classroom-heading {
-  from { opacity: .25; transform: translateY(.28rem); }
+
+.dashboard-reveal .metric { --reveal-at: 1450ms; }
+.dashboard-reveal .metric:nth-child(2) { --reveal-at: 1710ms; }
+.dashboard-reveal .metric:nth-child(3) { --reveal-at: 1970ms; }
+.dashboard-reveal .metric:nth-child(4) { --reveal-at: 2230ms; }
+.dashboard-reveal .split .card:first-child { --reveal-at: 1000ms; }
+.dashboard-reveal .split .card:last-child { --reveal-at: 2480ms; }
+.dashboard-reveal > .card { --reveal-at: 2780ms; }
+
+.is-sketching .heading { animation: classroom-content .4s .3s ease-out both; }
+.is-sketching :is(.metric, .card) {
+  animation: classroom-fill .46s var(--reveal-at) ease-out both;
+}
+.is-sketching :is(.metric, .card) > :not(.dashboard-pencil) {
+  animation: classroom-content .42s var(--reveal-at) ease-out both;
+}
+.is-sketching .dashboard-pencil {
+  animation: classroom-pencil-on .15s ease-out both,
+    classroom-pencil-off .42s var(--reveal-at) ease-out forwards;
+}
+.is-sketching .dashboard-pencil path {
+  animation: classroom-pencil-line .76s cubic-bezier(.28,.68,.3,1) both;
+}
+.is-sketching .trend meter {
+  animation: classroom-meter .65s var(--reveal-at) ease-out both;
+}
+.is-sketching :is(.metric, .card):focus-within,
+.is-sketching :is(.metric, .card):focus-within > :not(.dashboard-pencil) {
+  animation: none;
+}
+.is-sketching :is(.metric, .card):focus-within .dashboard-pencil { opacity: 0; animation: none; }
+
+@keyframes classroom-content {
+  from { opacity: 0; transform: translateY(.28rem); }
 }
 @keyframes classroom-fill {
   from { background: transparent; border-color: transparent; }
 }
-@keyframes classroom-pencil-fade {
-  0% { opacity: .8; }
-  68% { opacity: .8; }
-  100% { opacity: 0; }
+@keyframes classroom-pencil-on {
+  from { opacity: 0; }
+  to { opacity: .86; }
+}
+@keyframes classroom-pencil-off {
+  from { opacity: .86; }
+  to { opacity: 0; }
 }
 @keyframes classroom-pencil-line {
   from { stroke-dashoffset: 100; }
