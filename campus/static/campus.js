@@ -550,13 +550,64 @@ async function classes(detail, query) {
     ${input("Module","module","text",current?.module)}${button(current ? "Save class" : "Create class")}</form>`;
   if (!detail) {
     const {items} = await api("/classes");
-    return {html: heading("Classes","Manage modules and enrollment.") +
-      card("Your classes", table(["Class","Module","Enrolled"],items.map(row => [
-        `<a href="#classes/${row.id}">${e(row.name)}</a>`, e(row.module), row.count,
-      ]))) + card("Create a class",form()),
-      bind() { bindForm("#class-form", async element => {
-        const {id} = await api("/classes","POST",data(element)); location.hash = "classes/" + id;
-      }); },
+    const classTable = rows => table(["Class","Module","Enrolled","Actions"], rows.map(row => [
+      `<a href="#classes/${row.id}">${e(row.name)}</a>`, e(row.module), row.count,
+      `<div class="actions class-actions">
+        ${row.archived ? "" : link("Schedule session", "#sessions?class_id=" + row.id)}
+        ${row.archived || row.session_count ?
+          `<button type="button" data-class-action="${row.archived ? "restore" : "archive"}" data-class-id="${row.id}">${row.archived ? "Restore" : "Archive"}</button>` : ""}
+        ${row.session_count ? "" : `<button class="danger-text" type="button" data-class-action="delete" data-class-id="${row.id}">Delete</button>`}
+      </div>`,
+    ]), "No classes match these filters.");
+
+    return {
+      html: heading("Classes","Manage modules, rosters, and teaching sessions.") +
+        card("Your classes", `<div class="actions"><label>Search classes<input id="class-search" type="search" placeholder="Class or module"></label>
+          ${select("Show","class-view",[["active","Active classes"],["archived","Archived classes"]])}</div>
+          <div id="class-results">${classTable(items.filter(row => !row.archived))}</div>`) +
+        card("Create a class",form()),
+      bind() {
+        const results = $("#class-results");
+        function updateClasses() {
+          const query = $("#class-search").value.trim().toLowerCase();
+          const archived = $('[name="class-view"]').value === "archived";
+          results.innerHTML = classTable(items.filter(row => Boolean(row.archived) === archived &&
+            `${row.name} ${row.module}`.toLowerCase().includes(query)));
+        }
+        $("#class-search").addEventListener("input", updateClasses);
+        $('[name="class-view"]').addEventListener("change", updateClasses);
+        results.addEventListener("click", async event => {
+          const control = event.target.closest("[data-class-action]");
+          if (!control) return;
+          const row = items.find(item => item.id === Number(control.dataset.classId));
+          const action = control.dataset.classAction;
+          if (action === "delete" && !window.confirm(`Delete "${row.name}"? Its class roster will be removed. Student profiles will be kept.`)) return;
+          if (action === "archive" && !window.confirm(`Archive "${row.name}"? Its existing sessions and attendance will be kept.`)) return;
+          control.disabled = true;
+          try {
+            if (action === "delete") {
+              await api("/classes/" + row.id, "DELETE");
+              items.splice(items.indexOf(row), 1);
+              toast("Class deleted.");
+            } else {
+              await api("/classes/" + row.id, "PATCH", {archived:action === "archive"});
+              row.archived = action === "archive";
+              toast(row.archived ? "Class archived." : "Class restored.");
+            }
+            if (results.isConnected) {
+              updateClasses();
+              $("#class-search").focus();
+            }
+          } catch (error) {
+            toast(error.message);
+            control.disabled = false;
+          }
+        });
+        bindForm("#class-form", async element => {
+          const {id} = await api("/classes","POST",data(element));
+          location.hash = "classes/" + id;
+        });
+      },
     };
   }
   const current = Object.fromEntries(new URLSearchParams(query));
@@ -597,12 +648,14 @@ async function classes(detail, query) {
   };
 }
 
-async function sessions() {
+async function sessions(_detail, query) {
   const [classes, sessions] = await Promise.all([api("/classes"),api("/sessions")]);
+  const activeClasses = classes.items.filter(row => !row.archived);
+  const requestedClass = new URLSearchParams(query).get("class_id");
   return {
     html: heading("Sessions","Schedule teaching sessions and open their attendance records.") +
-      card("Create session", classes.items.length ? `<form id="session-new" class="inline">
-      ${select("Class","class_id",options(classes.items))}${input("Date","day","date",today())}
+      card("Create session", activeClasses.length ? `<form id="session-new" class="inline">
+      ${select("Class","class_id",options(activeClasses),requestedClass)}${input("Date","day","date",today())}
       ${input("Starts at","start","time")}${input("Ends at","end","time")}${button("Create session")}</form>`
       : `<div class="actions">${link("Create a class first","#classes")}</div>`) + card("Session history",sessionBrowser(sessions.items)),
     bind() {

@@ -289,15 +289,36 @@ def create_app(config=None):
             with db():
                 cid = db().execute("INSERT INTO classes(owner,name,module) VALUES(?,?,?)", (uid,field(data,"name"),field(data,"module"))).lastrowid
             return jsonify(id=cid), 201
-        return jsonify(items=rows("SELECT c.*, (SELECT count(*) FROM enrollments WHERE class_id=c.id) AS count FROM classes c WHERE owner=? ORDER BY name", uid))
+        return jsonify(items=rows("""SELECT c.*,
+            (SELECT count(*) FROM enrollments WHERE class_id=c.id) AS count,
+            (SELECT count(*) FROM sessions WHERE class_id=c.id) AS session_count,
+            EXISTS(SELECT 1 FROM archived_classes WHERE class_id=c.id) AS archived
+            FROM classes c WHERE owner=? ORDER BY name""", uid))
 
-    @app.route("/api/classes/<int:cid>", methods=["GET", "PATCH"])
+    @app.route("/api/classes/<int:cid>", methods=["GET", "PATCH", "DELETE"])
     @require_user
     def edit_class(cid):
         current = owned_class(cid)
+        if request.method == "DELETE":
+            with db():
+                db().execute("BEGIN IMMEDIATE")
+                owned_class(cid)
+                if db().execute("SELECT 1 FROM sessions WHERE class_id=? LIMIT 1", (cid,)).fetchone():
+                    abort(409, "This class has sessions. Archive it to keep its attendance history.")
+                db().execute("DELETE FROM enrollments WHERE class_id=?", (cid,))
+                db().execute("DELETE FROM classes WHERE id=?", (cid,))
+            return jsonify(ok=True)
         if request.method == "PATCH":
             data = body()
             with db():
+                if "archived" in data:
+                    if type(data["archived"]) is not bool:
+                        abort(400, "Archived must be true or false.")
+                    if data["archived"]:
+                        db().execute("INSERT OR IGNORE INTO archived_classes VALUES(?)", (cid,))
+                    else:
+                        db().execute("DELETE FROM archived_classes WHERE class_id=?", (cid,))
+                    return jsonify(ok=True)
                 db().execute("UPDATE classes SET name=?,module=? WHERE id=?", (field(data,"name"),field(data,"module"),cid))
             return jsonify(ok=True)
         return jsonify(class_data=current, students=rows("""SELECT st.id,st.name,st.id_code,st.active FROM students st
@@ -339,6 +360,10 @@ def create_app(config=None):
             except ValueError:
                 abort(400,"Enter a valid date and an end time after the start time.")
             with db():
+                db().execute("BEGIN IMMEDIATE")
+                owned_class(cid)
+                if db().execute("SELECT 1 FROM archived_classes WHERE class_id=?", (cid,)).fetchone():
+                    abort(409, "Restore this class before scheduling a new session.")
                 sid = db().execute("INSERT INTO sessions(class_id,day,start,end) VALUES(?,?,?,?)",
                                    (cid,day,start.isoformat(timespec="minutes"),end.isoformat(timespec="minutes"))).lastrowid
             return jsonify(id=sid),201

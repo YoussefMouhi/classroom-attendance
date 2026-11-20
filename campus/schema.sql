@@ -11,3 +11,7 @@ CREATE TABLE IF NOT EXISTS face_templates(student_id INTEGER PRIMARY KEY REFEREN
     vector TEXT NOT NULL, consent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS camera_records(session_id INTEGER, student_id INTEGER,
     PRIMARY KEY(session_id,student_id), FOREIGN KEY(session_id,student_id) REFERENCES records(session_id,student_id));
+
+CREATE TABLE IF NOT EXISTS archived_classes (
+    class_id INTEGER PRIMARY KEY REFERENCES classes(id) ON DELETE CASCADE
+);

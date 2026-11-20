@@ -340,3 +340,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .report-format h3 { margin: 0; color: var(--accent); }
 .report-format .button { justify-self: start; }
+
+.class-actions { gap: .4rem; }
+.class-actions :is(button, .button) { padding: .39rem .65rem; font-size: .84rem; }
+.danger-text { color: var(--error); }
+.danger-text:hover { border-color: var(--error); }

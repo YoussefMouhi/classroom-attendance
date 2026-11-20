@@ -125,6 +125,25 @@ class AttendanceTest(unittest.TestCase):
         self.assertFalse(self.client.get("/api/students/" + str(first)).json["face_enrolled"])
         self.assertEqual(self.send("post", base + "/camera", scan).status_code, 409)
 
+    def test_class_deletion_and_archive(self):
+        self.send("post", "/students", {"name": "Student", "id_code": "S1"})
+        student = self.client.get("/api/students").json["items"][0]["id"]
+        temporary = self.send("post", "/classes", {"name": "Temporary", "module": "Test"}).json["id"]
+        self.send("post", f"/classes/{temporary}/enrollment", {"ids": [student]})
+        self.assertEqual(self.send("delete", f"/classes/{temporary}", {}).status_code, 200)
+        self.assertEqual(self.client.get(f"/api/students/{student}").status_code, 200)
+
+        retained = self.send("post", "/classes", {"name": "Retained", "module": "Test"}).json["id"]
+        session = {"class_id": retained, "day": "2026-11-20", "start": "10:00", "end": "11:00"}
+        self.assertEqual(self.send("post", "/sessions", session).status_code, 201)
+        self.assertEqual(self.send("delete", f"/classes/{retained}", {}).status_code, 409)
+        self.assertEqual(self.send("patch", f"/classes/{retained}", {"archived": True}).status_code, 200)
+        self.assertEqual(self.client.get("/api/classes").json["items"][0]["archived"], 1)
+        self.assertEqual(self.send("post", "/sessions", session).status_code, 409)
+        self.assertEqual(len(self.client.get("/api/sessions").json["items"]), 1)
+        self.assertEqual(self.send("patch", f"/classes/{retained}", {"archived": False}).status_code, 200)
+        self.assertEqual(self.send("post", "/sessions", session).status_code, 201)
+
     def test_large_rosters(self):
         for count in (50,170,300):
             with self.subTest(count=count):
