@@ -101,12 +101,59 @@ async function dashboard() {
   const reviewed = attended + counts("Absent");
   const metrics = [["Active students", stats.students], ["Classes", stats.classes],
     ["Today's sessions", stats.today], ["Today's attendance", reviewed ? Math.round(100 * attended / reviewed) + "%" : "—"]];
-  return {html: heading("Dashboard", "Review attendance and prepare for your next class.") +
-    `<div class="metrics">${metrics.map(([label, value]) => `<div class="metric"><span>${e(label)}</span><strong>${e(value)}</strong></div>`).join("")}</div>
-    <div class="actions">${link("Create a session", "#sessions", true)}${link("Manage students", "#students")}${link("Download reports", "#reports")}</div>
-    <div class="split">${card("Attendance trend", rates(stats.results.slice(-40), "day"))}
-    ${card("Sessions requiring review", sessionTable(sessions.items.filter(x => ["active","completed"].includes(x.state)).slice(0,5)))}</div>` +
-    card("Recent sessions", sessionTable(sessions.items.slice(0, 8)))};
+  return {
+    html: `<div class="dashboard-reveal">
+      ${heading("Dashboard", "Review attendance and prepare for your next class.")}
+      <div class="metrics">${metrics.map(([label, value]) => `<div class="metric">
+        <span>${e(label)}</span><strong><span class="metric-accessible">${e(value)}</span><span class="metric-value" aria-hidden="true">${e(value)}</span></strong>
+      </div>`).join("")}</div>
+      <div class="actions">${link("Create a session", "#sessions", true)}${link("Manage students", "#students")}${link("Download reports", "#reports")}</div>
+      <div class="split">${card("Attendance trend", rates(stats.results.slice(-40), "day"))}
+      ${card("Sessions requiring review", sessionTable(sessions.items.filter(x => ["active","completed"].includes(x.state)).slice(0,5)))}</div>
+      ${card("Recent sessions", sessionTable(sessions.items.slice(0, 8)))}
+      <div class="dashboard-replay"><button type="button" id="dashboard-replay">↻ Replay animation</button></div>
+    </div>`,
+    bind: bindDashboardReveal,
+  };
+}
+
+function bindDashboardReveal() {
+  const root = $(".dashboard-reveal");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const pencil = `<svg class="dashboard-pencil" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path pathLength="100" d="M5 0.7 L43 1.1 94 0.8 Q99 1 99.2 5 L98.6 54 99.1 94 Q99 99 94 99 L51 98.6 6 99.1 Q1 99 1 94 L1.3 55 0.9 6 Q1 1 5 0.7 Z" />
+  </svg>`;
+  all(".metric, .card", root).forEach(card => card.insertAdjacentHTML("afterbegin", pencil));
+  const values = all(".metric-value", root).flatMap(node => {
+    const exact = node.textContent;
+    if (!/^\d+%?$/.test(exact)) return [];
+    return [{node, exact, number: parseInt(exact, 10), suffix: exact.endsWith("%") ? "%" : ""}];
+  });
+
+  let frame;
+  function play() {
+    cancelAnimationFrame(frame);
+    root.classList.remove("is-sketching");
+    values.forEach(({node, exact}) => { node.textContent = exact; });
+    if (reducedMotion.matches) return;
+    // Force a fresh layout so replay restarts the CSS stroke animations.
+    void root.offsetWidth;
+    root.classList.add("is-sketching");
+    const start = performance.now();
+    values.forEach(({node, suffix}) => { node.textContent = "0" + suffix; });
+    function animate(now) {
+      if (!root.isConnected) return;
+      const progress = reducedMotion.matches ? 1 : Math.min(1, (now - start) / 850);
+      for (const {node, exact, number, suffix} of values) {
+        node.textContent = progress === 1 ? exact : Math.round(number * (1 - (1 - progress) ** 3)) + suffix;
+      }
+      if (progress < 1) frame = requestAnimationFrame(animate);
+    }
+    frame = requestAnimationFrame(animate);
+  }
+
+  $("#dashboard-replay").addEventListener("click", play);
+  play();
 }
 
 function csvStudents(text) {
