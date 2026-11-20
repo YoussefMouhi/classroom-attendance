@@ -173,6 +173,9 @@ function bindCamera(scan, locate) {
   let trackedBox;
   let recognitionColor;
   let lastRecognitionAt = 0;
+  let lastTrackedAt = 0;
+  const matchHoldMs = 900;
+  const trackingReacquireMs = 250;
   const trackingCanvas = document.createElement("canvas");
 
   function overlaps(first, second) {
@@ -181,11 +184,20 @@ function bindCamera(scan, locate) {
       first[1] < second[1] + second[3] && second[1] < first[1] + first[3];
   }
 
+  function hasRecentMatch(now) {
+    return Boolean(trackedBox && recognitionColor && recognitionColor !== "uncertain" &&
+      now - lastRecognitionAt < matchHoldMs && now - lastTrackedAt < trackingReacquireMs);
+  }
+
   function setRecognitionBox(box, result) {
-    if (!overlaps(trackedBox, box)) return;
-    recognitionColor = result;
-    lastRecognitionAt = performance.now();
-    drawFaceBox(trackedBox, result);
+    const now = performance.now();
+    if (result === "uncertain" && overlaps(trackedBox, box) && hasRecentMatch(now)) return false;
+    if (overlaps(trackedBox, box) && now - lastTrackedAt < trackingReacquireMs) {
+      recognitionColor = result;
+      lastRecognitionAt = now;
+      drawFaceBox(trackedBox, result);
+    }
+    return true;
   }
 
   async function trackFace(expected) {
@@ -196,8 +208,15 @@ function bindCamera(scan, locate) {
       const frame = encodeFaceFrame(video, video.videoWidth, video.videoHeight, trackingCanvas, 320);
       const {box} = await locate(frame);
       if (!running || expected !== tick) return;
-      if (!overlaps(trackedBox, box) || performance.now() - lastRecognitionAt > 3500) recognitionColor = undefined;
-      trackedBox = box;
+      const now = performance.now();
+      if (now - lastTrackedAt >= trackingReacquireMs ||
+          (box && !overlaps(trackedBox, box)) || now - lastRecognitionAt > 3500) {
+        recognitionColor = undefined;
+      }
+      if (box) {
+        trackedBox = box;
+        lastTrackedAt = now;
+      }
       drawFaceBox(box, recognitionColor);
     } catch {
       if (!running || expected !== tick) return;
@@ -315,14 +334,14 @@ function bindCamera(scan, locate) {
         frames.push(second);
       }
       const message = await scan(continuous ? frames : first, () => running && expected === tick, showMatch, setRecognitionBox);
-      if (running && expected === tick) status.textContent = message;
+      if (running && expected === tick && message) status.textContent = message;
     } catch (error) {
       if (expected !== tick) return;
       if (error.status === 409 || error.status === 503) {
         keepGoing = false;
         stopCamera();
       }
-      status.textContent = error.message;
+      if (error.status !== 422 || !hasRecentMatch(performance.now())) status.textContent = error.message;
     } finally {
       if (running && expected === tick) {
         if (capture) capture.disabled = false;
@@ -547,7 +566,7 @@ async function attendance(detail) {
       bindCamera(async (frames, stillRunning, showMatch, setRecognitionBox) => {
         const result = await api(`/sessions/${detail}/camera`, "POST", {frames});
         if (!stillRunning()) return "";
-        setRecognitionBox(result.box, result.result);
+        if (!setRecognitionBox(result.box, result.result)) return "";
         if (result.result === "uncertain") return "No confident match. Try again or check in with the teacher.";
         if (result.result === "reviewed") return result.name + " already has a teacher-reviewed status.";
         showMatch(result.student_id, result.name, result.result === "present");
