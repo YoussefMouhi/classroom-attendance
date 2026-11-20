@@ -12,7 +12,7 @@ from functools import wraps
 from pathlib import Path
 
 import click
-from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, session
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 STATUSES = ("Pending review", "Present", "Absent", "Late", "Excused")
@@ -28,6 +28,9 @@ def create_app(config=None):
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=2_000_000,
         CAMERA_CHECK_IN=os.getenv("ATTENDANCE_CAMERA", "0") == "1",
+        GOOGLE_CLIENT_ID=os.getenv("GOOGLE_CLIENT_ID"),
+        GOOGLE_CLIENT_SECRET=os.getenv("GOOGLE_CLIENT_SECRET"),
+        GOOGLE_REDIRECT_URI=os.getenv("GOOGLE_REDIRECT_URI", "http://127.0.0.1:5001/auth/google/callback"),
     )
     app.config.update(config or {})
     if not app.secret_key or len(app.secret_key) < 32:
@@ -128,6 +131,67 @@ def create_app(config=None):
     def home():
         session.setdefault("csrf", secrets.token_urlsafe())
         return render_template("index.html", user=g.user, csrf=session["csrf"], pages=PAGES)
+
+    google = None
+    if app.config["GOOGLE_CLIENT_ID"] and app.config["GOOGLE_CLIENT_SECRET"]:
+        from authlib.integrations.flask_client import OAuth, OAuthError
+        from joserfc.errors import JoseError
+        from requests import RequestException
+
+        google = OAuth(app).register(
+            "google",
+            client_id=app.config["GOOGLE_CLIENT_ID"],
+            client_secret=app.config["GOOGLE_CLIENT_SECRET"],
+            server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+            client_kwargs={"scope": "openid email", "code_challenge_method": "S256", "timeout": 10},
+        )
+
+    @app.get("/auth/google")
+    def google_start():
+        if g.user:
+            return redirect(url_for("home"))
+        if google is None:
+            flash("Google sign-in is not configured. You can sign in with email and password.")
+            return redirect(url_for("home"))
+        try:
+            return google.authorize_redirect(app.config["GOOGLE_REDIRECT_URI"])
+        except (OAuthError, RequestException):
+            flash("Google sign-in could not start. Try again or use email and password.")
+            return redirect(url_for("home"))
+
+    @app.get("/auth/google/callback")
+    def google_callback():
+        if g.user:
+            return redirect(url_for("home"))
+        if google is None:
+            return redirect(url_for("google_start"))
+        try:
+            claims = google.authorize_access_token().get("userinfo") or {}
+        except (OAuthError, JoseError, RequestException):
+            flash("Google sign-in could not be completed. Try again or use email and password.")
+            return redirect(url_for("home"))
+
+        email = str(claims.get("email") or "").casefold()
+        subject = claims.get("sub")
+        if (not subject or claims.get("email_verified") is not True
+                or not (email.endswith("@gmail.com") or claims.get("hd"))):
+            flash("Use a verified Gmail or Google Workspace address for your Classroom account.")
+            return redirect(url_for("home"))
+
+        with db():
+            db().execute("BEGIN IMMEDIATE")
+            user = db().execute("""SELECT u.id, g.subject FROM users u
+                LEFT JOIN google_accounts g ON g.user_id=u.id WHERE u.email=?""", (email,)).fetchone()
+            linked = db().execute("SELECT user_id FROM google_accounts WHERE subject=?", (subject,)).fetchone()
+            if (user is None or user["subject"] not in (None, subject)
+                    or (linked and linked["user_id"] != user["id"])):
+                flash("There is no Classroom account linked to this Google sign-in.")
+                return redirect(url_for("home"))
+            if user["subject"] is None:
+                db().execute("INSERT INTO google_accounts(user_id,subject) VALUES(?,?)", (user["id"], subject))
+        session.clear()
+        session.update(uid=user["id"], csrf=secrets.token_urlsafe())
+        return redirect(url_for("home"))
 
     @app.post("/api/login")
     def login():

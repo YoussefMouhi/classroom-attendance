@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='campus.css') }}">
 <script defer src="{{ url_for('static', filename='campus.js') }}"></script>
 </head>
-<body{% if not user %} class="signin-page"{% endif %} data-user="{{ user.name if user else '' }}">
+<body data-user="{{ user.name if user else '' }}">
 {% if user %}
 <div class="shell">
 <aside id="navigation">
@@ -23,22 +23,30 @@
 </div>
 </div>
 {% else %}
-<header class="signin-header">
-  <div class="signin-header-inner">
-    <a class="signin-brand" href="{{ url_for('home') }}">
-      <span class="signin-mark" aria-hidden="true">✦</span><span>Classroom</span>
-    </a>
-    <a class="signin-nav-link" href="#login">Sign in <span aria-hidden="true">→</span></a>
+<main class="login">
+  <div class="login-art">
+    <div class="brand"><span class="mark" aria-hidden="true">C</span> Classroom</div>
+    <div>
+      <p class="kicker">University attendance</p>
+      <h1>Manage attendance<br>for every class.</h1>
+      <p>Organize rosters, review session records, and export attendance reports from one workspace.</p>
+    </div>
   </div>
-</header>
-<main class="signin-layout">
-  <section class="signin-form-panel" aria-labelledby="signin-heading">
+  <section class="login-panel" aria-labelledby="signin-heading">
     <form id="login" class="signin-form">
       <div class="signin-intro">
-        <span class="signin-mark signin-mark-large" aria-hidden="true">✦</span>
         <h1 id="signin-heading">Sign in to Classroom</h1>
         <p>Use your university attendance account.</p>
       </div>
+      <a class="signin-google" href="{{ url_for('google_start') }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2.1H12v4h5.5a4.7 4.7 0 0 1-2 3.1v2.6h3.3c1.9-1.8 3-4.4 3-7.6Z"/>
+          <path fill="#34A853" d="M12 22c2.7 0 5-.9 6.8-2.4l-3.3-2.6a6.1 6.1 0 0 1-9.1-3.2H3v2.7A10 10 0 0 0 12 22Z"/>
+          <path fill="#FBBC05" d="M6.4 13.8a6 6 0 0 1 0-3.6V7.5H3a10 10 0 0 0 0 9l3.4-2.7Z"/>
+          <path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A9.8 9.8 0 0 0 12 2a10 10 0 0 0-9 5.5l3.4 2.7A6 6 0 0 1 12 6Z"/>
+        </svg> Continue with Google
+      </a>
+      <div class="signin-divider">or sign in with email</div>
       <div class="signin-field">
         <label for="signin-email">Email address</label>
         <div class="signin-input">
@@ -56,25 +64,10 @@
           </button>
         </div>
       </div>
-      <p class="signin-error" id="login-error" role="alert"></p>
+      <p class="signin-error" id="login-error" role="alert">{% for message in get_flashed_messages() %}{{ message }}{% endfor %}</p>
       <button class="signin-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
     </form>
   </section>
-  <aside class="signin-mesh">
-    <div class="signin-panel-brand"><span class="signin-panel-icon" aria-hidden="true">✦</span> Classroom Attendance</div>
-    <div class="signin-preview">
-      <div class="signin-preview-header"><span>Attendance preview</span><span class="signin-preview-pill">Session active</span></div>
-      <div class="signin-preview-body">
-        <div class="signin-preview-student"><span class="signin-preview-check" aria-hidden="true">✓</span><div><strong>Camera check-in</strong><p>Attendance recorded</p></div></div>
-        <div class="signin-preview-status"><span>Roster review</span><span>Pending review</span></div>
-        <div class="signin-preview-status"><span>Attendance export</span><span>PDF · Excel · CSV</span></div>
-      </div>
-    </div>
-    <div class="signin-panel-copy">
-      <h2>Take attendance with less admin.</h2>
-      <p>Check students in, review your roster, and export attendance from one workspace.</p>
-    </div>
-  </aside>
 </main>
 {% endif %}
 <div class="toast" id="toast" role="status" hidden></div>

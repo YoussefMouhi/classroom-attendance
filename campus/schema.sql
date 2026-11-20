@@ -15,3 +15,8 @@ CREATE TABLE IF NOT EXISTS camera_records(session_id INTEGER, student_id INTEGER
 CREATE TABLE IF NOT EXISTS archived_classes (
     class_id INTEGER PRIMARY KEY REFERENCES classes(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS google_accounts (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL UNIQUE
+);
