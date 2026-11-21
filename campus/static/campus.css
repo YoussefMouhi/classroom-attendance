@@ -199,7 +199,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 1.15rem;
   min-width: 0;
 }
-:is(.dashboard-reveal, .page-sketch) :is(.metric, .card) { position: relative; }
+.dashboard-reveal :is(.metric, .card) { position: relative; }
 .dashboard-pencil, .metric-accessible {
   position: absolute;
   pointer-events: none;
@@ -266,19 +266,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .is-sketching .trend meter {
   animation: classroom-meter .65s var(--reveal-at) ease-out both;
-}
-.page-sketch .heading { animation-duration: .3s; animation-delay: .12s; }
-.page-sketch :is(.metric, .card),
-.page-sketch :is(.metric, .card) > :not(.dashboard-pencil),
-.page-sketch :is(.metric, .card)::after,
-.page-sketch .trend meter { animation-duration: .45s; }
-.page-sketch .dashboard-pencil { animation-duration: .12s, .4s; }
-.page-sketch .dashboard-pencil path { animation-duration: .62s; }
-.page-sketch .dashboard-pencil .draft-guides { animation-duration: .44s; }
-.page-sketch .dashboard-pencil .draft-crosslines { animation-delay: .1s; }
-.page-sketch .dashboard-pencil .draft-details {
-  animation-delay: .2s;
-  animation-duration: .55s;
 }
 .is-sketching :is(.metric, .card):focus-within,
 .is-sketching :is(.metric, .card):focus-within > :not(.dashboard-pencil) {

@@ -13,7 +13,6 @@ const data = form => Object.fromEntries(new FormData(form));
 const main = $("#main");
 let toastTimer;
 let generation = 0;
-let renderedRoute;
 
 async function api(path, method = "GET", payload) {
   const response = await fetch("/api" + path, {
@@ -142,23 +141,16 @@ async function dashboard() {
   };
 }
 
-function addSketchPanels(root) {
+function bindDashboardReveal() {
+  const root = $(".dashboard-reveal");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const pencil = `<svg class="dashboard-pencil" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
     <path class="draft-guides" pathLength="100" d="M0 10 H100 M0 23 H100 M0 80 H100" />
     <path class="draft-guides draft-crosslines" pathLength="100" d="M10 0 V100 M33 0 V100 M66 0 V100 M90 0 V100 M4 5 H11 M7 2 V8 M89 95 H96 M93 92 V98" />
     <path class="draft-details" pathLength="100" d="M8 18 H40 V25 H8 Z M8 36 H22 V54 H8 Z M25 36 H46 M25 44 H63 M8 67 H92 M8 75 H70 M8 83 H84" />
     <path pathLength="100" d="M5 0.7 L43 1.1 94 0.8 Q99 1 99.2 5 L98.6 54 99.1 94 Q99 99 94 99 L51 98.6 6 99.1 Q1 99 1 94 L1.3 55 0.9 6 Q1 1 5 0.7 Z" />
   </svg>`;
-  all(".metric, .card", root).forEach((card, index) => {
-    if (root === main) card.style.setProperty("--reveal-at", `${620 + Math.min(index, 4) * 110}ms`);
-    card.insertAdjacentHTML("afterbegin", pencil);
-  });
-}
-
-function bindDashboardReveal() {
-  const root = $(".dashboard-reveal");
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  addSketchPanels(root);
+  all(".metric, .card", root).forEach(card => card.insertAdjacentHTML("afterbegin", pencil));
   const values = all(".metric-value", root).flatMap(node => {
     const exact = node.textContent;
     if (!/^\d+%?$/.test(exact)) return [];
@@ -893,19 +885,10 @@ async function render() {
   try {
     const result = await pages[page](/^\d+$/.test(detail || "") ? detail : undefined,query);
     if (serial !== generation) return;
-    const route = [page, detail].join("/");
-    const sketch = page !== "dashboard" && route !== renderedRoute
-      && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    main.classList.toggle("page-sketch", sketch);
-    main.classList.toggle("is-sketching", sketch);
     main.innerHTML = result.html;
-    if (sketch) addSketchPanels(main);
-    renderedRoute = route;
     result.bind?.();
   } catch (error) {
     if (serial !== generation) return;
-    main.classList.remove("page-sketch", "is-sketching");
-    renderedRoute = undefined;
     main.innerHTML = heading("Unable to load page",error.message);
     if (error.message.includes("authorized")) location.reload();
   } finally {
