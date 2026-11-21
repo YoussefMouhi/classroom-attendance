@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ csrf }}">
 <title>Classroom | University Attendance</title>
-<link rel="icon" type="image/webp" href="{{ url_for('static', filename='classroom-logo.webp') }}">
+<link rel="icon" type="image/webp" href="{{ url_for('static', filename='classroom-monogram.webp') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='campus.css') }}">
 <script defer src="{{ url_for('static', filename='campus.js') }}"></script>
 </head>
@@ -12,7 +12,7 @@
 {% if user %}
 <div class="shell">
 <aside id="navigation">
-<a class="brand" href="#dashboard"><img class="brand-logo" src="{{ url_for('static', filename='classroom-logo.webp') }}" alt="" width="38" height="38"><span>Classroom<small>University attendance</small></span></a>
+<a class="brand" href="#dashboard"><img class="brand-logo" src="{{ url_for('static', filename='classroom-monogram.webp') }}" alt="" width="38" height="38"><span>Classroom<small>University attendance</small></span></a>
 <nav aria-label="Main navigation">
 {% set icons = {
   'Dashboard': 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -46,7 +46,7 @@
 {% else %}
 <main class="login">
   <div class="login-art">
-    <div class="brand"><img class="brand-logo" src="{{ url_for('static', filename='classroom-logo.webp') }}" alt="" width="38" height="38"> Classroom</div>
+    <div class="brand"><img class="brand-logo" src="{{ url_for('static', filename='classroom-monogram.webp') }}" alt="" width="38" height="38"> Classroom</div>
     <div>
       <p class="kicker">University attendance</p>
       <h1>Manage attendance<br>for every class.</h1>
