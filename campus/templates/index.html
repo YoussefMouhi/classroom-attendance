@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='campus.css') }}">
 <script defer src="{{ url_for('static', filename='campus.js') }}"></script>
 </head>
-<body data-user="{{ user.name if user else '' }}" data-microsoft-ready="{{ 1 if microsoft_ready else 0 }}">
+<body data-user="{{ user.name if user else '' }}">
 {% if user %}
 <div class="shell">
 <aside id="navigation">
@@ -48,15 +48,9 @@
           <path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A9.8 9.8 0 0 0 12 2a10 10 0 0 0-9 5.5l3.4 2.7A6 6 0 0 1 12 6Z"/>
         </svg> Continue with Google
       </a>
-      <a class="signin-google" href="{{ url_for('microsoft_start') }}">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="#f25022" d="M2 2h9v9H2z"/><path fill="#7fba00" d="M13 2h9v9h-9z"/>
-          <path fill="#00a4ef" d="M2 13h9v9H2z"/><path fill="#ffb900" d="M13 13h9v9h-9z"/>
-        </svg> Continue with Outlook
-      </a>
       </div>
-      {% if not google_ready or not microsoft_ready %}
-      <p class="signin-provider-note">Administrator setup required for {{ "Google and Outlook" if not google_ready and not microsoft_ready else ("Google" if not google_ready else "Outlook") }}.</p>
+      {% if not google_ready %}
+      <p class="signin-provider-note">Administrator setup required for Google.</p>
       {% endif %}
       <div class="signin-divider">or sign in with email</div>
       <div class="signin-field">

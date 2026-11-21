@@ -853,14 +853,8 @@ async function settings() {
         <label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label>
         <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label>
         <p>Use at least 12 characters.</p>${button("Change password")}</form>`)}</div>` +
-      (document.body.dataset.microsoftReady === "1" ? card("Connected sign-in", `<p>Connect a Microsoft account to sign in with Outlook.</p>
-        <form id="microsoft-connect" class="actions">${button("Connect Microsoft")}</form>`) : "") +
       card("Appearance",`<div class="actions">${select("Theme","appearance",[["dark","Dark"],["light","Light"]],document.documentElement.dataset.theme)}</div>`),
     bind() {
-      bindForm("#microsoft-connect", async () => {
-        const {url} = await api("/auth/microsoft/connect", "POST", {});
-        location.assign(url);
-      });
       bindForm("#profile",async form => { await api("/profile","PATCH",data(form)); location.reload(); });
       bindForm("#password-settings",async form => {
         await api("/profile","PATCH",{name:document.body.dataset.user,...data(form)});

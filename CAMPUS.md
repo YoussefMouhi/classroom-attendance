@@ -109,13 +109,8 @@ Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server environment and 
 
 ### Local OAuth configuration
 
-Install the updated campus requirements, copy `.env.example` to `.env` if you do not already have one, then fill in the credentials for each provider you want enabled. Flask loads this local file automatically. Environment variables already exported in your shell take precedence. The local `.env` file is ignored by Git.
+Install the updated campus requirements, copy `.env.example` to `.env` if you do not already have one, then fill in the Google credentials. Flask loads this local file automatically. Environment variables already exported in your shell take precedence. The local `.env` file is ignored by Git.
 
 | Provider | App registration | Local Web redirect URI |
 | --- | --- | --- |
 | Google | Google Cloud OAuth client of type Web application | `http://127.0.0.1:5001/auth/google/callback` |
-| Outlook | Microsoft Entra app registration with personal Microsoft accounts enabled | `http://127.0.0.1:5001/auth/microsoft/callback` |
-
-Microsoft Entra requires an application manifest entry for an HTTP redirect using the literal `127.0.0.1`. Alternatively, register `http://localhost:5001/auth/microsoft/callback` as a Web redirect and set `MICROSOFT_REDIRECT_URI` to the same URL. Start and finish sign-in on the same hostname so the browser can send the session cookie. If you use `localhost` for both providers, register the Google callback with `localhost` as well and set `GOOGLE_REDIRECT_URI` accordingly. [Microsoft redirect URI guidance](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url).
-
-Use the Microsoft client secret **Value** as `MICROSOFT_CLIENT_SECRET`. Leave `MICROSOFT_TENANT_ID` blank for personal accounts, or use your university tenant UUID for an app restricted to that tenant. Sign in with your existing Classroom account first and use **Settings → Connected sign-in → Connect Microsoft**. Future Outlook sign-ins use the linked Microsoft identity.
