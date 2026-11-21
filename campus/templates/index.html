@@ -13,7 +13,26 @@
 <aside id="navigation">
 <a class="brand" href="#dashboard"><span class="mark" aria-hidden="true">C</span><span>Classroom<small>University attendance</small></span></a>
 <nav aria-label="Main navigation">
-{% for page in pages %}<a href="#{{ page|lower }}" data-page="{{ page|lower }}"><span aria-hidden="true">{{ ['▦','◎','▤','▧','✓','▥','▣','⚙'][loop.index0] }}</span><span>{{ page }}</span></a>{% endfor %}
+{% set icons = {
+  'Dashboard': 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  'Students': 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M22 21v-2a4 4 0 0 0-3-4 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 3a4 4 0 0 1 0 8',
+  'Classes': 'M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14',
+  'Sessions': 'M3 8h18 M8 2v4 M16 2v4 M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2 M8 13h2 M14 13h2 M8 17h2',
+  'Attendance': 'M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4 M9 3h6v4H9z M8 14l3 3 5-6',
+  'Analytics': 'M3 3v18h18 M8 16v-4 M13 16V8 M18 16V5',
+  'Reports': 'M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z M13 3v7h7 M8 14h8 M8 17h6',
+  'Settings': 'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6'
+} %}
+{% for page in pages %}
+<a href="#{{ page|lower }}" data-page="{{ page|lower }}" aria-label="{{ page }}">
+  <span class="nav-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <path d="{{ icons[page] }}"/>
+    </svg>
+  </span>
+  <span>{{ page }}</span>
+</a>
+{% endfor %}
 </nav>
 <button class="secondary" id="logout">Sign out</button>
 </aside>
